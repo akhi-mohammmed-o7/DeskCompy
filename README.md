@@ -3,6 +3,7 @@
 **A small companion that lives on your desk, notices your rhythm — never your words — and keeps you company while you work, study, or play.**
 
 [![CI](https://github.com/akhi-mohammmed-o7/DeskCompy/actions/workflows/ci.yml/badge.svg)](https://github.com/akhi-mohammmed-o7/DeskCompy/actions/workflows/ci.yml)
+[![Website](https://img.shields.io/badge/website-DeskCompy-f2b56b.svg)](https://akhi-mohammmed-o7.github.io/DeskCompy/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-f2b56b.svg)](LICENSE)
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-5b7cfa.svg)
 ![Python: 3.10+](https://img.shields.io/badge/python-3.10%2B-3d8f6d.svg)
