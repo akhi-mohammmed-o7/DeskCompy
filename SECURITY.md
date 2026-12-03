@@ -13,10 +13,12 @@ loads, or draws can turn into a path, a command, or a network request.
   second. Those counts die with the process.
 - **No network.** There are no HTTP clients, sockets, telemetry, or update
   checks in the code. The only file writes are `settings.json`, the optional
-  user buddy folder, (when you press the button) a template manifest, and the
-  generated `lumen-chime.wav` / `lumen-cue-*.wav` files next to the settings.
-  Those WAVs are synthesised at runtime from fixed tone recipes; no audio is
-  ever recorded or read.
+  user buddy folder, (when you press the button) a template manifest, the
+  generated `lumen-chime.wav` / `lumen-cue-*.wav` files next to the settings,
+  and `deskcompy.log`. That log records startup versions, paths, and errors so
+  a silent `pythonw` failure can be diagnosed; it never contains keystrokes,
+  window titles, chat text, or anything typed. Those WAVs are synthesised at
+  runtime from fixed tone recipes; no audio is ever recorded or read.
 - **One optional registry value.** "Start with Windows" in Customize writes a
   single per-user value under `HKCU\Software\Microsoft\Windows\CurrentVersion\
   Run`. It points at this copy of the app (or at `pythonw` plus `main.py` when

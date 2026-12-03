@@ -59,9 +59,27 @@ and no reading of what you type.
 | --- | --- |
 | ![Focus timer](docs/screenshots/focus.png) | ![Four glass palettes](docs/screenshots/palettes.png) |
 
-## Quick start
+## Download and install (Windows 10/11)
 
-### Run from source (Windows 10/11)
+**[Download the latest release →](https://github.com/akhi-mohammmed-o7/DeskCompy/releases/latest)**
+
+1. Under **Assets**, download `DeskCompy-<version>-Setup.exe`.
+2. Run it. It installs for your user only — no administrator prompt.
+3. Launch **DeskCompy** from the Start Menu (or the desktop shortcut, if you
+   chose one).
+
+No Python, no repository, no build tools. Settings live in
+`%APPDATA%\DeskCompy`; the uninstaller leaves them alone, so reinstalling
+keeps your buddy, streak and wardrobe.
+
+Prefer no installer? Download `DeskCompy-<version>-Portable.zip`, unzip it
+anywhere, and run `DeskCompy.exe`.
+
+> **Windows may show “Windows protected your PC” on first run.** The build is
+> not code-signed (certificates cost money). Choose **More info → Run anyway**.
+> The app is open source, makes no network calls, and the source is right here.
+
+## Run from source (developers)
 
 Requires **Python 3.10+**.
 
@@ -77,23 +95,28 @@ python main.py
 Prefer no console window: double-click **`launch.bat`** (it uses `pythonw`
 when available).
 
-### Prebuilt release
-
-Download `DeskCompy-windows.zip` from
-[Releases](https://github.com/akhi-mohammmed-o7/DeskCompy/releases), unzip it
-anywhere, and run `DeskCompy.exe`. No installer and no admin rights; settings
-live in `%APPDATA%\DeskCompy`.
-
-### Build the executable yourself
+## Build a release yourself
 
 ```bash
 pip install pyinstaller
 pyinstaller --noconfirm deskcompy.spec
 ```
 
-Ship the whole `dist/DeskCompy` folder. An `assets` folder placed next to
-`DeskCompy.exe` overrides bundled images, so art can be swapped without a
-rebuild.
+That creates `dist/DeskCompy/`. To wrap it in the installer, install
+[Inno Setup](https://jrsoftware.org/inno-setup/) (free) and run:
+
+```bat
+"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.6.0 installer\DeskCompy.iss
+```
+
+If Inno Setup was installed for your user only, use
+`%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe` instead. The result is
+`dist\DeskCompy-1.6.0-Setup.exe`.
+
+The tag workflow does both automatically: pushing a `v*` tag builds the
+installer, the portable zip and SHA-256 checksums, then attaches them to the
+GitHub Release. An `assets` folder placed next to `DeskCompy.exe` overrides
+bundled images, so art can be swapped without a rebuild.
 
 ## Using DeskCompy
 
@@ -101,8 +124,10 @@ rebuild.
   corner when released nearby.
 - **Menu:** right-click the buddy (or the tray icon). Activity, buddies, Focus,
   Glass, Customize, Wardrobe, mute, ghost perch, and quit all live there.
-- **Talk:** the chat panel uses short, scripted local replies and clears when
-  closed. Nothing is stored or sent.
+- **Talk:** the chat panel understands ordinary phrasing (greetings, "what are
+  you doing", "what's up", time/date, jokes, study, feelings) using local
+  phrase matching and scripted replies. It clears when closed; nothing is
+  stored or sent.
 - **Tray:** closing the companion keeps the tray icon available; choose
   "Close Companion" to exit fully.
 - **Settings** are saved to `%APPDATA%\DeskCompy\settings.json`; delete the
@@ -127,6 +152,8 @@ See [SECURITY.md](SECURITY.md) for the full threat model.
 | Problem | Fix |
 | --- | --- |
 | Nothing appears | Check the tray icon; the window may be hidden behind another app. Use the tray menu to show it. |
+| `launch.bat` flashes and closes with no buddy | Run `launch.bat` from a terminal to see the message, and read `%APPDATA%\DeskCompy\deskcompy.log`. Most often no Python with PyQt6 is on PATH; `launch.bat` now says which interpreter it tried. |
+| Not starting with Windows | Turn "Start with Windows" in Customize off and on again; the app also repairs a lost or Task Manager-disabled startup entry the next time it runs. |
 | Activity never changes | Global input hooks are Windows-focused. Some security tools block them; add an exception or pin an activity manually. |
 | No sounds | "Mute alerts and sounds" may be on. Cues are intentionally quiet; check the system mixer. |
 | Custom buddy not listed | Check the slug (`[a-z][a-z0-9_-]{1,23}`), the 32 KB manifest cap, and the `buddy.json` syntax; custom buddies load at startup, so restart after adding one. Logs name the reason. |
@@ -142,11 +169,12 @@ See [SECURITY.md](SECURITY.md) for the full threat model.
 | `activity.py`, `tracker.py` | Cadence tracking and activity inference. |
 | `rituals.py`, `focus_history.py` | Focus timer, session log, streaks. |
 | `rewards.py`, `theme.py` | Accessory catalogue/unlock rules, coats and palettes. |
-| `chatter.py`, `converse.py` | Local dialogue and keyword replies. |
+| `chatter.py`, `converse.py` | Local dialogue; phrase-matched replies, time/date, small talk. |
 | `sounds.py`, `chime.py` | Synthesised cues; no audio assets. |
 | `settings_store.py`, `paths.py` | Validated persistence and app locations. |
 | `custom.py`, `safety.py` | Untrusted custom-buddy loading and text sanitising. |
-| `tests/` | 78 unit tests, no display or audio required. |
+| `installer/` | Inno Setup script for the Windows installer. |
+| `tests/` | 85 unit tests, no display or audio required. |
 
 ## Development
 

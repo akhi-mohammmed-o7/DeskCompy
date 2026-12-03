@@ -7,10 +7,12 @@ import random
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import autostart  # noqa: E402
 import settings_store  # noqa: E402
 from activity import GAMING, STUDY, WORK, ActivityJudge, classify  # noqa: E402
 from characters import (  # noqa: E402
@@ -20,7 +22,7 @@ from characters import (  # noqa: E402
     install_custom,
 )
 from chatter import Chatter  # noqa: E402
-from converse import MAX_REPLY, reply  # noqa: E402
+from converse import MAX_REPLY, VOICES, _rule_for, reply  # noqa: E402
 from custom import load_custom_buddies  # noqa: E402
 from safety import clean_slug, clean_text, hex_colour  # noqa: E402
 from settings_store import Settings, load_settings  # noqa: E402
@@ -82,6 +84,47 @@ class ConverseTests(unittest.TestCase):
             self.assertLessEqual(len(answer), MAX_REPLY)
             self.assertNotIn("<", answer)
             self.assertNotIn(">", answer)
+
+    def test_ordinary_phrases_map_to_the_right_intent(self) -> None:
+        cases = {
+            "what you doing": "activity",
+            "what are you up to": "activity",
+            "wyd": "activity",
+            "what is up": "greeting",
+            "what's up?": "greeting",
+            "whats up": "greeting",
+            "are you there": "presence",
+            "you there?": "presence",
+            "who made you": "origin",
+            "do you sleep": "sleep",
+            "tell me a story": "story",
+            "any advice": "advice",
+            "how are you doing": "feeling",
+        }
+        for phrase, intent in cases.items():
+            self.assertEqual(_rule_for(phrase), intent, phrase)
+
+    def test_what_are_you_doing_is_not_identity(self) -> None:
+        answer = reply("moth", "what are you doing", random.Random(1))
+        self.assertIn(answer, VOICES["moth"]["activity"])
+
+    def test_time_and_date_come_from_the_local_clock(self) -> None:
+        fixed = datetime(2026, 12, 3, 14, 32)
+        self.assertEqual(
+            reply("moth", "what time is it", now=fixed),
+            "It's 14:32 on your desk clock.",
+        )
+        answer = reply("moth", "what day is it", now=fixed)
+        self.assertTrue(answer.startswith("Today is "))
+        self.assertIn("December 3", answer)
+
+    def test_every_new_intent_stays_inside_the_bubble(self) -> None:
+        for key in BUILTIN_KEYS:
+            for intent in ("activity", "presence", "origin", "sleep", "story", "advice"):
+                for line in VOICES[key][intent]:
+                    self.assertLessEqual(len(line), MAX_REPLY)
+                    self.assertNotIn("<", line)
+                    self.assertNotIn(">", line)
 
     def test_empty_and_hostile_input_is_ignored_or_matched_safely(self) -> None:
         self.assertIsNone(reply("cat", "   "))
@@ -200,6 +243,22 @@ class CustomSettingsTests(unittest.TestCase):
                 self.assertEqual(fallback.activity_pin, "auto")
             finally:
                 settings_store.settings_file = original
+
+
+class AutostartTests(unittest.TestCase):
+    """Task Manager can disable a Run entry without deleting it."""
+
+    def test_disabled_markers_are_recognised(self) -> None:
+        self.assertTrue(autostart._approval_disabled(b"\x02\x00\x00\x00"))
+        self.assertTrue(autostart._approval_disabled(bytearray(b"\x06\x00")))
+
+    def test_enabled_marker_is_not_disabled(self) -> None:
+        self.assertFalse(autostart._approval_disabled(b"\x03\x00\x00\x00"))
+
+    def test_missing_or_junk_values_count_as_enabled(self) -> None:
+        self.assertFalse(autostart._approval_disabled(None))
+        self.assertFalse(autostart._approval_disabled(b""))
+        self.assertFalse(autostart._approval_disabled("not-bytes"))
 
 
 if __name__ == "__main__":

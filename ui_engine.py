@@ -1362,6 +1362,15 @@ class CompanionWindow(QWidget):
             self.settings.focus_sessions,
             current_streak,
         )
+        # "Start with Windows" is a preference, so heal a lost or disabled
+        # entry instead of quietly staying off after a move or Task Manager
+        # toggle. The log names the reason if Windows refuses.
+        if autostart.supported() and self.settings.launch_at_start:
+            try:
+                if not autostart.ensure_enabled():
+                    log.warning("Could not restore the startup entry")
+            except Exception:
+                log.warning("Could not restore the startup entry", exc_info=True)
         self._rng = random.Random()
         self._pulse: Pulse | None = None
         self._phase = 0.4

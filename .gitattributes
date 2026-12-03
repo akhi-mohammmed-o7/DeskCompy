@@ -12,3 +12,4 @@
 *.png binary
 *.ico binary
 *.wav binary
+*.iss text eol=crlf

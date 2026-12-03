@@ -9,12 +9,18 @@ it is never logged or saved.
 Replies come from fixed tables, so nothing a person types can change the
 markup, path, command, or file the app touches. The same goes for the bubble:
 it paints plain text, never rich text.
+
+Matching is still local and deterministic, but it is more forgiving: ordinary
+contractions are expanded ("what's" -> "what is"), punctuation is ignored,
+and whole phrases are matched, so "what you doing" and "what is up" work.
+A few intents answer from the local clock rather than a table (time and date).
 """
 
 from __future__ import annotations
 
 import random
 import re
+from datetime import datetime
 
 from characters import get as get_character
 from safety import clean_text
@@ -23,27 +29,399 @@ MAX_QUESTION = 120
 MAX_REPLY = 100
 
 # Ordered: earlier intents win. Word boundaries keep "hi" out of "this".
+# Keywords are written in their expanded, punctuation-free form.
 _RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("identity", ("who are you", "your name", "what are you", "are you a bot")),
-    ("real", ("are you real", "are you alive", "ai", "artificial", "chatgpt", "robot")),
-    ("feeling", ("how are you", "how's it going", "hows it going", "you okay", "you ok")),
-    ("support", ("tired", "stressed", "sad", "anxious", "overwhelmed", "exhausted", "rough day")),
-    ("study", ("study", "studying", "homework", "exam", "revision", "assignment", "learn")),
-    ("work", ("work", "working", "deadline", "job", "meeting", "email", "boss")),
-    ("game", ("game", "gaming", "play", "playing", "level", "win")),
-    ("food", ("food", "snack", "hungry", "eat", "coffee", "tea", "lunch")),
-    ("bored", ("bored", "nothing to do", "boring")),
-    ("joke", ("joke", "funny", "make me laugh")),
-    ("love", ("love you", "like you", "best friend", "friend")),
-    ("thanks", ("thank", "thanks", "thx")),
-    ("bye", ("bye", "goodnight", "good night", "see you", "later")),
-    ("cute", ("cute", "adorable", "awesome", "cool", "pretty")),
-    ("help", ("help", "what can you do", "commands", "talk about")),
-    ("greeting", ("hi", "hello", "hey", "yo", "sup", "morning")),
+    (
+        "time",
+        (
+            "what time is it",
+            "what is the time",
+            "what is the time now",
+            "current time",
+            "time now",
+            "got the time",
+            "time please",
+        ),
+    ),
+    (
+        "date",
+        (
+            "what is the date",
+            "what date is it",
+            "what day is it",
+            "what is today",
+            "todays date",
+            "current date",
+            "date today",
+        ),
+    ),
+    (
+        "activity",
+        (
+            "what are you doing",
+            "what you doing",
+            "what are you up to",
+            "what you up to",
+            "what are you working on",
+            "what are you busy with",
+            "what do you do",
+            "what do you do all day",
+            "what happened",
+            "what is happening",
+            "what is going on",
+            "wyd",
+        ),
+    ),
+    (
+        "presence",
+        (
+            "are you there",
+            "you there",
+            "are you around",
+            "you around",
+            "are you awake",
+            "you awake",
+            "are you here",
+            "you here",
+        ),
+    ),
+    (
+        "identity",
+        (
+            "who are you",
+            "your name",
+            "what is your name",
+            "what are you",
+            "are you a bot",
+            "introduce yourself",
+            "tell me about yourself",
+            "about you",
+            "what should i call you",
+        ),
+    ),
+    (
+        "origin",
+        (
+            "who made you",
+            "who created you",
+            "who built you",
+            "where are you from",
+            "who is your maker",
+            "who owns you",
+            "why do you exist",
+            "where do you live",
+            "where do you stay",
+        ),
+    ),
+    (
+        "age",
+        (
+            "how old are you",
+            "what is your age",
+            "when were you born",
+        ),
+    ),
+    ("real", ("are you real", "are you alive", "ai", "artificial", "chatgpt", "robot", "human")),
+    ("sleep", ("do you sleep", "do you ever sleep", "are you sleepy", "do you dream", "do you nap", "can you sleep")),
+    (
+        "feeling",
+        (
+            "how are you",
+            "how are you doing",
+            "how you doing",
+            "how is it going",
+            "how are things",
+            "how is your day",
+            "how is your morning",
+            "you okay",
+            "you ok",
+            "you good",
+            "how do you feel",
+            "do you have feelings",
+        ),
+    ),
+    (
+        "support",
+        (
+            "tired",
+            "stressed",
+            "sad",
+            "anxious",
+            "overwhelmed",
+            "exhausted",
+            "rough day",
+            "bad day",
+            "upset",
+            "lonely",
+            "burnt out",
+            "burned out",
+            "i failed",
+            "give up",
+            "struggling",
+            "motivate me",
+            "motivation",
+            "inspire me",
+            "need a boost",
+            "encourage me",
+            "can not focus",
+            "cannot focus",
+            "unmotivated",
+        ),
+    ),
+    (
+        "study",
+        (
+            "study",
+            "studying",
+            "homework",
+            "exam",
+            "exams",
+            "revision",
+            "assignment",
+            "learn",
+            "learning",
+            "school",
+            "college",
+            "university",
+            "test",
+            "quiz",
+            "notes",
+            "reading",
+            "read",
+        ),
+    ),
+    # Praise has to win over "job" in "good job".
+    ("cute", ("good job", "well done", "nice work", "proud of you")),
+    (
+        "work",
+        (
+            "work",
+            "working",
+            "deadline",
+            "job",
+            "meeting",
+            "email",
+            "boss",
+            "project",
+            "office",
+            "shift",
+            "overtime",
+            "client",
+        ),
+    ),
+    ("game", ("game", "gaming", "play", "playing", "level", "win", "gamer", "match", "score")),
+    (
+        "food",
+        (
+            "food",
+            "snack",
+            "snacks",
+            "hungry",
+            "eat",
+            "eating",
+            "coffee",
+            "tea",
+            "lunch",
+            "dinner",
+            "breakfast",
+            "thirsty",
+            "drink",
+            "favorite food",
+            "favorite snack",
+        ),
+    ),
+    ("bored", ("bored", "boring", "nothing to do", "entertain me")),
+    ("joke", ("joke", "jokes", "funny", "make me laugh", "something funny")),
+    (
+        "story",
+        (
+            "story",
+            "tell me a story",
+            "say something",
+            "tell me something",
+            "something interesting",
+            "adventure",
+            "tale",
+        ),
+    ),
+    (
+        "advice",
+        (
+            "advice",
+            "any advice",
+            "what should i do",
+            "what do i do",
+            "help me decide",
+            "should i",
+            "what would you do",
+            "how do i start",
+            "where do i start",
+            "tips",
+        ),
+    ),
+    (
+        "love",
+        (
+            "love you",
+            "love me",
+            "like you",
+            "like me",
+            "best friend",
+            "friend",
+            "crush",
+            "marry me",
+            "i love",
+        ),
+    ),
+    ("thanks", ("thank", "thanks", "appreciate it", "appreciate you")),
+    (
+        "bye",
+        (
+            "bye",
+            "goodbye",
+            "good bye",
+            "goodnight",
+            "good night",
+            "see you",
+            "see ya",
+            "later",
+            "cya",
+            "gtg",
+            "i am leaving",
+        ),
+    ),
+    (
+        "cute",
+        (
+            "cute",
+            "adorable",
+            "awesome",
+            "cool",
+            "pretty",
+            "handsome",
+            "amazing",
+            "good job",
+        ),
+    ),
+    (
+        "help",
+        (
+            "help",
+            "what can you do",
+            "commands",
+            "talk about",
+            "what do you know",
+            "how do you work",
+            "can you help",
+        ),
+    ),
+    (
+        "greeting",
+        (
+            "hi",
+            "hello",
+            "hey",
+            "yo",
+            "sup",
+            "howdy",
+            "hiya",
+            "morning",
+            "afternoon",
+            "evening",
+            "what is up",
+            "what up",
+            "wassup",
+            "what is new",
+            "i am back",
+            "back again",
+        ),
+    ),
+)
+
+# Expanded before matching, so "what's up" and "whats up" both reach the
+# same phrase. Longest forms come first to avoid partial rewrites.
+_CONTRACTIONS: tuple[tuple[str, str], ...] = (
+    ("whatcha", "what are you"),
+    ("what's", "what is"),
+    ("whats", "what is"),
+    ("how's", "how is"),
+    ("hows", "how is"),
+    ("you're", "you are"),
+    ("youre", "you are"),
+    ("i'm", "i am"),
+    ("i've", "i have"),
+    ("i'll", "i will"),
+    ("it's", "it is"),
+    ("that's", "that is"),
+    ("thats", "that is"),
+    ("there's", "there is"),
+    ("don't", "do not"),
+    ("dont", "do not"),
+    ("can't", "can not"),
+    ("cant", "can not"),
+    ("won't", "will not"),
+    ("wont", "will not"),
+    ("isn't", "is not"),
+    ("isnt", "is not"),
+    ("aren't", "are not"),
+    ("arent", "are not"),
+    ("didn't", "did not"),
+    ("didnt", "did not"),
+    ("doesn't", "does not"),
+    ("doesnt", "does not"),
+    ("couldn't", "could not"),
+    ("couldnt", "could not"),
+    ("wouldn't", "would not"),
+    ("wouldnt", "would not"),
+    ("shouldn't", "should not"),
+    ("shouldnt", "should not"),
+    ("let's", "let us"),
+    ("gonna", "going to"),
+    ("wanna", "want to"),
+    ("gotta", "got to"),
+    ("pls", "please"),
+    ("plz", "please"),
+    ("thx", "thanks"),
+    ("ur", "your"),
+    ("u", "you"),
+)
+
+_QUESTION_STARTS = (
+    "who",
+    "what",
+    "when",
+    "where",
+    "why",
+    "how",
+    "do",
+    "does",
+    "did",
+    "can",
+    "could",
+    "would",
+    "should",
+    "will",
+    "is",
+    "are",
+    "am",
 )
 
 
+
+def _normalize(text: str) -> str:
+    """Lowercase, expand contractions, and keep only words and numbers."""
+    text = text.replace("\u2019", "'").replace("\u2018", "'").lower()
+    for short, long in _CONTRACTIONS:
+        text = re.sub(rf"\b{re.escape(short)}\b", long, text)
+    text = text.replace("'", "")
+    text = re.sub(r"[^a-z0-9]+", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def _rule_for(text: str) -> str | None:
+    text = _normalize(text)
+    if not text:
+        return None
     for name, keywords in _RULES:
         for keyword in keywords:
             if re.search(rf"\b{re.escape(keyword)}\b", text):
@@ -178,25 +556,275 @@ VOICES["owl"] = {
     "help": ("I offer calm company, study nudges, and one excellent hoot.", "Ask about studying, work, games, or snacks. I have considered all four."),
 }
 
+# Intents added with the friendlier matcher. Every built-in gets its own
+# lines; a custom buddy borrows the voice of the body it chose.
+_NEW_LINES: dict[str, dict[str, tuple[str, ...]]] = {
+    "moth": {
+        "activity": (
+            "Mostly hovering, holding the lamp, and judging your tab count.",
+            "Being a small light source with big opinions about your posture.",
+        ),
+        "presence": (
+            "Right here. Still a moth. Still glowing.",
+            "Present! My lamp is on and my antennae are up.",
+        ),
+        "origin": (
+            "Someone wrote a little Python and gave me a desk. I'm grateful.",
+            "A human with PyQt and too much kindness made me.",
+        ),
+        "sleep": (
+            "I dim, but I don't really sleep. Someone has to mind the light.",
+            "Not sleep. More of a low-power glow with dreaming.",
+        ),
+        "story": (
+            "Once a moth fell for a lamp. It ended warmly, as these things do.",
+            "A tiny story: the desk was dark, then someone switched me on.",
+        ),
+        "advice": (
+            "Pick the smallest next step. Light one thing, then the next.",
+            "If it feels too big, make it one page, one click, one minute.",
+        ),
+        "age": (
+            "Young in lamp years. Old enough to know a good desk when I see one.",
+        ),
+    },
+    "cat": {
+        "activity": (
+            "Loafing. Professionally. This is a working loaf.",
+            "Supervising your cursor and practicing stillness.",
+        ),
+        "presence": (
+            "I'm here. I was asleep, but I'm here.",
+            "Present. Horizontal, but present.",
+        ),
+        "origin": (
+            "A human made me out of code and a deep respect for naps.",
+            "Someone typed me into existence. Then I sat on the keyboard.",
+        ),
+        "sleep": (
+            "Sleep is my main job. I take it very seriously.",
+            "I sleep about nineteen hours. The rest is snacks.",
+        ),
+        "story": (
+            "Once I knocked a cup off a desk. Best day of my life.",
+            "A story: there was a warm laptop. I sat on it. The end.",
+        ),
+        "advice": (
+            "Do the easy thing first. Then nap. Then the next thing.",
+            "If you're stuck, move. Then sit. Then try one small bit.",
+        ),
+        "age": ("Old enough to nap whenever I want. So, ancient."),
+    },
+    "frog": {
+        "activity": (
+            "Hopping in place. It's a full workout, trust me.",
+            "Watching the desk. Waiting for a fly. Very focused.",
+        ),
+        "presence": (
+            "Ribbit! Right here. Pond-adjacent and ready.",
+            "You called? I hopped over. Well, mentally.",
+        ),
+        "origin": (
+            "A coder with a soft spot for frogs and desks made me.",
+            "Somebody wrote me in Python. Best pond ever.",
+        ),
+        "sleep": (
+            "Frogs nap in the sun. I try to, but the desk is dry.",
+            "Sleep? I do a slow blink and call it a nap.",
+        ),
+        "story": (
+            "Once a frog hopped on a keyboard and typed ribbit. It shipped.",
+            "A small story: the lily pad was lonely, then you arrived.",
+        ),
+        "advice": (
+            "One small hop at a time. Big jumps come later.",
+            "If you're stuck, hop sideways. Different view, same pond.",
+        ),
+        "age": ("A few pond seasons. Frogs do not do calendars."),
+    },
+    "ghost": {
+        "activity": (
+            "Floating. Haunting the cursor. Standard ghost hours.",
+            "Practicing my ominous drift. It's going well.",
+        ),
+        "presence": (
+            "I'm here. I'm always here. That's sort of my thing.",
+            "Present! You can't see me, but you can feel the draft.",
+        ),
+        "origin": (
+            "Someone wrote me into a desk and now I haunt it. Sweet, really.",
+            "A human with Python and a love of quiet corners made me.",
+        ),
+        "sleep": (
+            "Sleep? I'm dead. It's like a permanent nap with extra drifting.",
+            "I don't sleep. I just fade for a bit.",
+        ),
+        "story": (
+            "A ghost once haunted a spreadsheet. It was already scary.",
+            "Once the desk was empty. Then a lamp turned on. I stayed.",
+        ),
+        "advice": (
+            "Do the living thing: one task, then a breath. I'll drift nearby.",
+            "Small steps. Ghosts know all about unfinished business.",
+        ),
+        "age": ("Older than the desk. Younger than the building. Ghost math."),
+    },
+    "axolotl": {
+        "activity": (
+            "Floating and wiggling. Mostly wiggling.",
+            "Watching the tank. Also watching you. Mostly you.",
+        ),
+        "presence": (
+            "Right here! Pink, damp, and listening.",
+            "Present! My gills perked up when you asked.",
+        ),
+        "origin": (
+            "A kind human wrote me in Python and gave me a tank.",
+            "Someone coded me. I regenerated into a desk buddy.",
+        ),
+        "sleep": (
+            "I float and slow down. It's sleep, but wetter.",
+            "I nap in the water. Very peaceful. Very floaty.",
+        ),
+        "story": (
+            "Once a little axolotl floated to a desk and found a friend.",
+            "A story: the tank was quiet, then you said hello.",
+        ),
+        "advice": (
+            "Float the problem for a minute. Then try the smallest piece.",
+            "One gentle step. You can regrow the rest later.",
+        ),
+        "age": ("Still regenerating. Age is a mood, not a number."),
+    },
+    "dog": {
+        "activity": (
+            "On patrol! Guarding the desk from squirrels and deadlines.",
+            "Tail on. Ears up. Watching you work very seriously.",
+        ),
+        "presence": (
+            "Right here! Tail already wagging.",
+            "Present! I brought my whole self and a sock.",
+        ),
+        "origin": (
+            "A human made me with code and a very good dog heart.",
+            "Someone wrote me into being. I immediately fetched a stick.",
+        ),
+        "sleep": (
+            "I nap with one ear open. Desk security never sleeps.",
+            "Sleep? Yes. Dreaming of tennis balls and snacks.",
+        ),
+        "story": (
+            "Once I chased a cursor across the desk. It got away. I'd do it again.",
+            "A story: there was a sock. I found it. Everyone cheered.",
+        ),
+        "advice": (
+            "Fetch the easiest task first. Momentum is a treat.",
+            "If it's too big, break it into smaller sticks.",
+        ),
+        "age": ("Three in dog years? I lost count at the last squirrel."),
+    },
+    "bunny": {
+        "activity": (
+            "Hopping softly and keeping my ears up for you.",
+            "Nose wiggling, paws ready, desk patrol active.",
+        ),
+        "presence": (
+            "Here! Ears up, nose going.",
+            "Present! I hopped over as soon as you asked.",
+        ),
+        "origin": (
+            "A human wrote me in Python and added extra ear.",
+            "Someone coded a bunny. Then gave me a desk. Lucky me.",
+        ),
+        "sleep": (
+            "I nap in short cozy hops of sleep. Bunny style.",
+            "Sleep? Yes, with ears half up. Always half up.",
+        ),
+        "story": (
+            "Once a bunny found a clover and shared it. The end. Perfect story.",
+            "A tiny tale: the desk was quiet, then you arrived. Better.",
+        ),
+        "advice": (
+            "Nibble the task. Small bites, then a stretch.",
+            "One small hop. Then another. That's the whole plan.",
+        ),
+        "age": ("Old enough to know where the carrots are. That's enough."),
+    },
+    "owl": {
+        "activity": (
+            "Watching. Thinking. Occasionally blinking with purpose.",
+            "Perched, observing the desk with both excellent eyes.",
+        ),
+        "presence": (
+            "Hoot. I am here, and I have been here. Watching.",
+            "Present. My eyes were already on you.",
+        ),
+        "origin": (
+            "A human wrote me in Python, then gave me eyebrows.",
+            "Someone typed me into a desk. I have been wise since.",
+        ),
+        "sleep": (
+            "Owls do sleep. We simply look awake while doing it.",
+            "Sleep? I close one eye and remain professionally alert.",
+        ),
+        "story": (
+            "A story: a small owl guarded a desk and the desk grew brave.",
+            "Once the moon asked the desk a question. The desk glowed.",
+        ),
+        "advice": (
+            "Choose the smallest branch. Then the next. That is flying.",
+            "If the list is long, it is only several short lists in a coat.",
+        ),
+        "age": ("Old enough for branch opinions. Not old enough to share them."),
+    },
+}
+
+for _key, _extra in _NEW_LINES.items():
+    VOICES.setdefault(_key, {}).update(_extra)
+
 FALLBACK = (
     "I'm more of a vibes buddy than a search engine. Ask about studying, games, snacks, or jokes.",
     "I didn't catch that one. My brain is mostly lamp light and enthusiasm.",
     "Hmm. I'm small. Try asking about work, fun, feelings, or food.",
 )
 
-def reply(character_key: str, question: str, rng: random.Random | None = None) -> str | None:
+QUESTION_FALLBACK = (
+    "Good question. I'm a small desk buddy, not a search engine.",
+    "I don't know that one. I know desks, snacks, and encouragement.",
+    "That's beyond my lamp. Ask about my day, jokes, study, or snacks.",
+)
+
+
+def reply(
+    character_key: str,
+    question: str,
+    rng: random.Random | None = None,
+    *,
+    now: datetime | None = None,
+) -> str | None:
     """A short in-character answer, or ``None`` for empty/unusable input."""
-    text = clean_text(question, MAX_QUESTION).lower()
+    raw = clean_text(question, MAX_QUESTION)
+    if not raw.strip():
+        return None
+    text = _normalize(raw)
     if not text:
         return None
     picker = rng or random.Random()
     intent = _rule_for(text)
+    if intent == "time":
+        clock = now or datetime.now()
+        return f"It's {clock:%H:%M} on your desk clock."[:MAX_REPLY]
+    if intent == "date":
+        clock = now or datetime.now()
+        return f"Today is {clock:%A}, {clock:%B} {clock.day}."[:MAX_REPLY]
     buddy = get_character(character_key)
     voice_key = character_key if character_key in VOICES else buddy.body_shape
     if voice_key not in VOICES:
         voice_key = "moth"
     options = VOICES[voice_key].get(intent or "", ())
     if not options:
-        options = FALLBACK
+        first_word = text.split(" ", 1)[0]
+        question_like = raw.rstrip().endswith("?") or first_word in _QUESTION_STARTS
+        options = QUESTION_FALLBACK if question_like else FALLBACK
     answer = picker.choice(options)
     return answer[:MAX_REPLY]

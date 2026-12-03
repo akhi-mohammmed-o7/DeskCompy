@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    name: Windows bundle
+    name: Windows installer
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -25,17 +25,51 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
 
-      - name: Build
+      - name: Read app version
+        shell: pwsh
+        run: |
+          $version = python -c "import paths; print(paths.VERSION)"
+          "APP_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build application
         run: pyinstaller --noconfirm deskcompy.spec
 
-      - name: Archive
+      - name: Install Inno Setup
         shell: pwsh
-        run: Compress-Archive -Path dist/DeskCompy -DestinationPath DeskCompy-windows.zip
+        run: |
+          choco install innosetup --no-progress -y
+          "C:\Program Files (x86)\Inno Setup 6" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: Build installer
+        shell: pwsh
+        run: iscc /DAppVersion=$env:APP_VERSION installer\DeskCompy.iss
+
+      - name: Build portable zip
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist/DeskCompy `
+            -DestinationPath "dist/DeskCompy-$env:APP_VERSION-Portable.zip" -Force
+
+      - name: Write checksums
+        shell: pwsh
+        run: |
+          Get-ChildItem dist -File |
+            Where-Object { $_.Name -like "DeskCompy-*" } |
+            ForEach-Object {
+              "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash)  $($_.Name)"
+            } | Set-Content dist/SHA256SUMS.txt -Encoding utf8
+
+      - name: Show build output
+        shell: pwsh
+        run: Get-ChildItem dist -File | Select-Object Name, Length
 
       - uses: actions/upload-artifact@v4
         with:
           name: DeskCompy-windows
-          path: DeskCompy-windows.zip
+          path: |
+            dist/DeskCompy-*-Setup.exe
+            dist/DeskCompy-*-Portable.zip
+            dist/SHA256SUMS.txt
           if-no-files-found: error
 
       - name: Attach to release
@@ -44,6 +78,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "DeskCompy-windows.zip" \
+          assets="dist/DeskCompy-*-Setup.exe dist/DeskCompy-*-Portable.zip dist/SHA256SUMS.txt"
+          gh release create "$GITHUB_REF_NAME" $assets \
             --title "DeskCompy $GITHUB_REF_NAME" --generate-notes \
-          || gh release upload "$GITHUB_REF_NAME" "DeskCompy-windows.zip" --clobber
+          || gh release upload "$GITHUB_REF_NAME" $assets --clobber
