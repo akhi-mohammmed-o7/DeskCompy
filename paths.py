@@ -16,7 +16,8 @@ import sys
 from pathlib import Path
 
 APP_NAME = "DeskCompy"
-VERSION = "1.6.0"
+VERSION = "1.6.1"
+RELEASES_URL = "https://github.com/akhi-mohammmed-o7/DeskCompy/releases/latest"
 
 
 def is_frozen() -> bool:

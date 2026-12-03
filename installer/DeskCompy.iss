@@ -2,9 +2,10 @@
 ;
 ; Build locally:
 ;   pyinstaller --noconfirm deskcompy.spec
-;   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.6.0 installer\DeskCompy.iss
+;   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.6.1 installer\DeskCompy.iss
 ;
-; The output is dist\DeskCompy-<version>-Setup.exe. Installing per user means
+; The output is dist\DeskCompy-Setup.exe for every version, so the download
+; link can stay stable. Installing per user means
 ; no administrator prompt, and the app's own "Start with Windows" switch keeps
 ; working because the executable path stays put under LocalAppData.
 
@@ -12,7 +13,7 @@
 #define AppPublisher "DeskCompy"
 #define AppExe "DeskCompy.exe"
 #ifndef AppVersion
-  #define AppVersion "1.6.0"
+  #define AppVersion "1.6.1"
 #endif
 
 [Setup]
@@ -28,7 +29,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\dist
-OutputBaseFilename=DeskCompy-{#AppVersion}-Setup
+OutputBaseFilename=DeskCompy-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

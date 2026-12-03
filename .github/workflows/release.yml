@@ -48,7 +48,7 @@ jobs:
         shell: pwsh
         run: |
           Compress-Archive -Path dist/DeskCompy `
-            -DestinationPath "dist/DeskCompy-$env:APP_VERSION-Portable.zip" -Force
+            -DestinationPath "dist/DeskCompy-Portable.zip" -Force
 
       - name: Write checksums
         shell: pwsh
@@ -67,8 +67,8 @@ jobs:
         with:
           name: DeskCompy-windows
           path: |
-            dist/DeskCompy-*-Setup.exe
-            dist/DeskCompy-*-Portable.zip
+            dist/DeskCompy-Setup.exe
+            dist/DeskCompy-Portable.zip
             dist/SHA256SUMS.txt
           if-no-files-found: error
 
@@ -78,7 +78,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          assets="dist/DeskCompy-*-Setup.exe dist/DeskCompy-*-Portable.zip dist/SHA256SUMS.txt"
+          assets="dist/DeskCompy-Setup.exe dist/DeskCompy-Portable.zip dist/SHA256SUMS.txt"
           gh release create "$GITHUB_REF_NAME" $assets \
             --title "DeskCompy $GITHUB_REF_NAME" --generate-notes \
           || gh release upload "$GITHUB_REF_NAME" $assets --clobber

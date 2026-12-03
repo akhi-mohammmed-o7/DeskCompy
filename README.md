@@ -7,6 +7,8 @@
 ![Platform: Windows](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-5b7cfa.svg)
 ![Python: 3.10+](https://img.shields.io/badge/python-3.10%2B-3d8f6d.svg)
 
+**[Download DeskCompy for Windows 10/11 →](https://github.com/akhi-mohammmed-o7/DeskCompy/releases/latest/download/DeskCompy-Setup.exe)**
+
 ![The eight DeskCompy buddies](docs/screenshots/buddies.png)
 
 Eight hand-drawn buddies — **Lumen** the lantern moth, **Mochi** the loaf cat,
@@ -50,6 +52,8 @@ and no reading of what you type.
   moss, rose, dusk, frost, ember), switchable from the menu or Customize.
 - Nickname, a one-line intention, water reminders, ambient chatter (off by
   default), start-with-Windows, ghost perch (click-through), and mute.
+- **Check for updates** opens the latest GitHub release in your browser, so
+  you can see whether a newer installer exists.
 - Drop in your own art or your own buddy: see
   [`assets/PLACE_IMAGES_HERE.txt`](assets/PLACE_IMAGES_HERE.txt).
 - Soft synthesised cues (focus tick, wings, grooming, water, croak, flicker,
@@ -61,19 +65,21 @@ and no reading of what you type.
 
 ## Download and install (Windows 10/11)
 
-**[Download the latest release →](https://github.com/akhi-mohammmed-o7/DeskCompy/releases/latest)**
+**[Download DeskCompy-Setup.exe →](https://github.com/akhi-mohammmed-o7/DeskCompy/releases/latest/download/DeskCompy-Setup.exe)**
 
-1. Under **Assets**, download `DeskCompy-<version>-Setup.exe`.
-2. Run it. It installs for your user only — no administrator prompt.
-3. Launch **DeskCompy** from the Start Menu (or the desktop shortcut, if you
+One file, about 24 MB. No Python, no repository, no build tools.
+
+1. Run the downloaded installer. It installs for your user only — no
+   administrator prompt.
+2. Launch **DeskCompy** from the Start Menu (or the desktop shortcut, if you
    chose one).
 
-No Python, no repository, no build tools. Settings live in
-`%APPDATA%\DeskCompy`; the uninstaller leaves them alone, so reinstalling
-keeps your buddy, streak and wardrobe.
+Settings live in `%APPDATA%\DeskCompy`; the uninstaller leaves them alone, so
+reinstalling keeps your buddy, streak and wardrobe.
 
-Prefer no installer? Download `DeskCompy-<version>-Portable.zip`, unzip it
-anywhere, and run `DeskCompy.exe`.
+Prefer no installer? Download
+[`DeskCompy-Portable.zip`](https://github.com/akhi-mohammmed-o7/DeskCompy/releases/latest/download/DeskCompy-Portable.zip),
+unzip it anywhere, and run `DeskCompy.exe`.
 
 > **Windows may show “Windows protected your PC” on first run.** The build is
 > not code-signed (certificates cost money). Choose **More info → Run anyway**.
@@ -106,12 +112,12 @@ That creates `dist/DeskCompy/`. To wrap it in the installer, install
 [Inno Setup](https://jrsoftware.org/inno-setup/) (free) and run:
 
 ```bat
-"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.6.0 installer\DeskCompy.iss
+"C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.6.1 installer\DeskCompy.iss
 ```
 
 If Inno Setup was installed for your user only, use
 `%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe` instead. The result is
-`dist\DeskCompy-1.6.0-Setup.exe`.
+`dist\DeskCompy-Setup.exe`.
 
 The tag workflow does both automatically: pushing a `v*` tag builds the
 installer, the portable zip and SHA-256 checksums, then attaches them to the
@@ -123,7 +129,7 @@ bundled images, so art can be swapped without a rebuild.
 - **Move it:** left-drag anywhere; it clamps to the screen and snaps to a
   corner when released nearby.
 - **Menu:** right-click the buddy (or the tray icon). Activity, buddies, Focus,
-  Glass, Customize, Wardrobe, mute, ghost perch, and quit all live there.
+  Glass, Customize, Wardrobe, mute, ghost perch, updates, and quit live there.
 - **Talk:** the chat panel understands ordinary phrasing (greetings, "what are
   you doing", "what's up", time/date, jokes, study, feelings) using local
   phrase matching and scripted replies. It clears when closed; nothing is
@@ -137,7 +143,9 @@ bundled images, so art can be swapped without a rebuild.
 
 - Input hooks record only **that** a key or click happened — never which key.
   Per-second counts stay in memory and die with the process.
-- No network code, no telemetry, no update checks, no account.
+- No network code, no telemetry, no account, and no automatic update checks.
+  The **Check for updates** item only hands a fixed GitHub URL to your default
+  browser; the app sends nothing and makes no request itself.
 - Chat replies are static local strings; transcripts are never written.
 - Custom buddy files are treated as untrusted: manifests are size-capped,
   paths are constrained to the buddy folder, images are decoded with limits,

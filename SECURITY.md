@@ -11,8 +11,11 @@ loads, or draws can turn into a path, a command, or a network request.
   per-second key and click counts is held in memory so the rhythm's steadiness
   can be judged, and cadence is folded into an activity guess a few times a
   second. Those counts die with the process.
-- **No network.** There are no HTTP clients, sockets, telemetry, or update
-  checks in the code. The only file writes are `settings.json`, the optional
+- **No network.** There are no HTTP clients, sockets, telemetry, or automatic
+  update checks in the code. The **Check for updates** menu item passes the
+  fixed GitHub release URL to your default browser through the operating
+  system; it sends no data and makes no request itself. The only file writes
+  are `settings.json`, the optional
   user buddy folder, (when you press the button) a template manifest, the
   generated `lumen-chime.wav` / `lumen-cue-*.wav` files next to the settings,
   and `deskcompy.log`. That log records startup versions, paths, and errors so

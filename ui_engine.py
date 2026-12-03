@@ -17,12 +17,13 @@ import time
 from functools import partial
 from html import escape as html_escape
 
-from PyQt6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer
+from PyQt6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer, QUrl
 from PyQt6.QtGui import (
     QAction,
     QActionGroup,
     QColor,
     QCursor,
+    QDesktopServices,
     QFont,
     QGuiApplication,
     QPainter,
@@ -69,7 +70,7 @@ from chatter import Chatter
 from chime import play as play_chime
 from converse import MAX_QUESTION, reply as converse_reply
 from custom import custom_dirs, install_custom_buddies
-from paths import asset_dirs
+from paths import RELEASES_URL, asset_dirs
 from safety import clean_text
 from painter import CANVAS_H, CANVAS_W, BODY_Y, build_tray_icon, paint_scene
 from reactions import Mirror
@@ -1527,6 +1528,9 @@ class CompanionWindow(QWidget):
         self.act_ghost.triggered.connect(self._toggle_ghost)
         self.act_reset = QAction("Reset perch", self)
         self.act_reset.triggered.connect(lambda *_: self._reset_perch())
+        self.act_updates = QAction("Check for updates…", self)
+        self.act_updates.setToolTip("Opens the latest DeskCompy release on GitHub.")
+        self.act_updates.triggered.connect(lambda *_: self._open_updates())
         self.act_close = QAction("Close Companion", self)
         self.act_close.triggered.connect(lambda *_: self.close())
 
@@ -1640,6 +1644,7 @@ class CompanionWindow(QWidget):
         menu.addAction(self.act_ghost)
         menu.addAction(self.act_reset)
         menu.addSeparator()
+        menu.addAction(self.act_updates)
         menu.addAction(self.act_close)
 
     def _build_tray(self) -> None:
@@ -1986,6 +1991,13 @@ class CompanionWindow(QWidget):
         current, best = focus_history.streak(self.settings.focus_log)
         dialog = FocusLogDialog(self, self.settings.focus_log, current, best)
         dialog.exec()
+
+    def _open_updates(self) -> None:
+        """Hand the release page to the browser; the app requests nothing itself."""
+        if QDesktopServices.openUrl(QUrl(RELEASES_URL)):
+            return
+        log.warning("Could not open %s", RELEASES_URL)
+        self._say("Couldn't open the release page.")
 
     def _on_focus_finished(self) -> None:
         minutes = self.rituals.focus_total_minutes()
