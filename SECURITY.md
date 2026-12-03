@@ -6,8 +6,9 @@ loads, or draws can turn into a path, a command, or a network request.
 ## What the app touches
 
 - **Input is counts only.** The global hooks record *when* a key or mouse
-  button goes down. The character is never read, held-key repeat is ignored,
-  and nothing about your typing is written to disk. Half a minute of
+  button goes down. The character is never stored — held keys are tracked by
+  their virtual-key code, not the `pynput` key object — and held-key repeat is
+  ignored. Nothing about your typing is written to disk. Half a minute of
   per-second key and click counts is held in memory so the rhythm's steadiness
   can be judged, and cadence is folded into an activity guess a few times a
   second. Those counts die with the process.
@@ -62,11 +63,36 @@ the app). Loading them is deliberately narrow:
   drawn moth; dialogue is accepted only for known situations, with per-line
   and per-situation caps;
 - images are rejected before decoding when they exceed 4 MB, are symlinks, or
-  report a size over 1024×1024. A numbered sequence stops at 24 frames or a
+  report a size over 1024×1024. Qt identifies the real format and only
+  `png`, `jpeg`, and `webp` are accepted, so a renamed SVG/GIF is not passed
+  to another image plugin. A numbered sequence stops at 24 frames or a
   24-megapixel budget. This blocks decompression bombs.
 
 A broken or hostile manifest is skipped and logged; it can never stop the app
-from starting or take over an existing buddy.
+from starting or take over an existing buddy. The loader stops after 256
+folder entries and 64 valid buddies, so a huge or malicious directory cannot
+stall startup.
+
+`settings.json` is treated as untrusted too: reads are capped at 128 KB,
+non-finite numbers and deeply nested JSON are rejected, coordinates and
+counters are bounded, and saves go through a unique temporary file rather than
+a predictable one. A corrupted settings file falls back to defaults instead of
+crashing the app.
+
+## Supply chain and distribution
+
+The Windows build is **not code-signed** (certificates cost money), so
+SmartScreen may warn on first launch. The release publishes a SHA-256 checksum
+file next to the installer; verify it if you downloaded from anywhere other
+than this repository's Releases page. The app never downloads or installs an
+update itself: **Check for updates** only opens the fixed GitHub release page
+in your browser, so a new build is always a deliberate download.
+
+Builds run on GitHub Actions from the tagged commit. The workflow has
+read-only checkout credentials, uses the repository token only to attach the
+release assets, and Dependabot watches the Python and Actions dependencies.
+Treat a custom buddy pack like any other downloaded file: art is decoded by Qt
+and should come from someone you trust.
 
 ## Local privilege
 

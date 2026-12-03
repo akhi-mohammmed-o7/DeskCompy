@@ -29,6 +29,8 @@ class LogTests(unittest.TestCase):
         self.assertEqual(focus_history.parse("2026-11-11T09:05|25")[1:], ("09:05", 25))
         for bad in ("", "nope", "2026-11-11T09:05|", "2026-11-11T09:05|0", "2026-11-11T09:05|9999"):
             self.assertIsNone(focus_history.parse(bad))
+        self.assertIsNone(focus_history.parse("2026-11-11T09:05|" + "9" * 5000))
+        self.assertIsNone(focus_history.parse("x" * 5000))
 
     def test_record_appends_and_trims(self) -> None:
         stamp = datetime(2026, 11, 11, 13, 40)

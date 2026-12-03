@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import logging
 import math
+import os
 import struct
 import tempfile
 import wave
@@ -59,7 +60,12 @@ def _build() -> bytes:
 def _write(data: bytes) -> Path | None:
     """Keep one cached WAV on disk. Rewriting while it plays would fail on Windows."""
     global _file
-    if _file is not None and _file.is_file() and _file.stat().st_size == len(data):
+    if (
+        _file is not None
+        and not _file.is_symlink()
+        and _file.is_file()
+        and _file.stat().st_size == len(data)
+    ):
         return _file
     folders: list[Path] = []
     try:
@@ -71,14 +77,27 @@ def _write(data: bytes) -> Path | None:
     folders.append(Path(tempfile.gettempdir()))
     for folder in folders:
         target = folder / "lumen-chime.wav"
+        temporary: Path | None = None
         try:
-            temporary = target.with_suffix(".wav.tmp")
-            temporary.write_bytes(data)
-            temporary.replace(target)
+            # A unique temp name cannot be pre-planted as a symlink beside the
+            # cache file, unlike the old predictable .wav.tmp.
+            descriptor, name = tempfile.mkstemp(
+                prefix=".lumen-chime-", suffix=".tmp", dir=str(folder)
+            )
+            temporary = Path(name)
+            with os.fdopen(descriptor, "wb") as handle:
+                handle.write(data)
+            os.replace(temporary, target)
             _file = target
             return target
         except OSError:
             continue
+        finally:
+            if temporary is not None:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
     return None
 
 

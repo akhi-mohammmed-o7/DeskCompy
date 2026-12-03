@@ -85,6 +85,11 @@ unzip it anywhere, and run `DeskCompy.exe`.
 > **Windows may show “Windows protected your PC” on first run.** The build is
 > not code-signed (certificates cost money). Choose **More info → Run anyway**.
 > The app is open source, makes no network calls, and the source is right here.
+>
+> **Verify the download (optional):** the release also publishes
+> `SHA256SUMS.txt`. In PowerShell, run
+> `Get-FileHash .\DeskCompy-Setup.exe -Algorithm SHA256` and compare the result
+> with the matching line in that file.
 
 ## Run from source (developers)
 
@@ -183,7 +188,7 @@ See [SECURITY.md](SECURITY.md) for the full threat model.
 | `settings_store.py`, `paths.py` | Validated persistence and app locations. |
 | `custom.py`, `safety.py` | Untrusted custom-buddy loading and text sanitising. |
 | `installer/` | Inno Setup script for the Windows installer. |
-| `tests/` | 85 unit tests, no display or audio required. |
+| `tests/` | 92 unit tests, no display or audio required. |
 
 ## Development
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import logging
 import math
+import os
 import random
 import struct
 import tempfile
@@ -125,7 +126,12 @@ def build(name: str) -> bytes:
 
 def _file_for(name: str, data: bytes) -> Path | None:
     cached = _files.get(name)
-    if cached is not None and cached.is_file() and cached.stat().st_size == len(data):
+    if (
+        cached is not None
+        and not cached.is_symlink()
+        and cached.is_file()
+        and cached.stat().st_size == len(data)
+    ):
         return cached
     folders: list[Path] = []
     try:
@@ -137,14 +143,25 @@ def _file_for(name: str, data: bytes) -> Path | None:
     folders.append(Path(tempfile.gettempdir()))
     for folder in folders:
         target = folder / f"lumen-cue-{name}.wav"
+        temporary: Path | None = None
         try:
-            temporary = target.with_suffix(".wav.tmp")
-            temporary.write_bytes(data)
-            temporary.replace(target)
+            descriptor, name_part = tempfile.mkstemp(
+                prefix=f".lumen-cue-{name}-", suffix=".tmp", dir=str(folder)
+            )
+            temporary = Path(name_part)
+            with os.fdopen(descriptor, "wb") as handle:
+                handle.write(data)
+            os.replace(temporary, target)
             _files[name] = target
             return target
         except OSError:
             continue
+        finally:
+            if temporary is not None:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
     return None
 
 

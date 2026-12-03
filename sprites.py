@@ -30,6 +30,9 @@ _MAX_FRAMES = 24
 # Reject before decoding, so a tiny compressed file cannot become a huge image.
 _MAX_FILE_BYTES = 4 * 1024 * 1024
 _MAX_DIMENSION = 1024
+# Native decoders can allocate more than the file size suggests. A companion
+# portrait never needs Qt's generous default.
+_MAX_IMAGE_ALLOCATION_MB = 64
 _MAX_SEQUENCE_PIXELS = 24_000_000
 # A calm, readable flipbook. Fast states like Flicker still read at this rate.
 FRAME_RATE = 6.0
@@ -100,21 +103,24 @@ class SpriteLibrary:
         # path; built-in and custom keys both fit, and a hand-edited settings
         # file cannot introduce ``..`` here.
         folder_name = clean_slug(self.character)
-        if folder_name:
+        state_name = clean_slug(state)
+        if folder_name and state_name:
             for folder in self.folders:
                 character_dir = folder / folder_name
-                for stem in (state, "companion"):
+                for stem in (state_name, "companion"):
                     sprite = self._at(character_dir, stem)
                     if sprite is not None:
                         return sprite
-        for folder in self.folders:
-            sprite = self._at(folder, state)
-            if sprite is not None:
-                return sprite
-        for folder in self.folders:
-            sprite = self._at(folder, self.character)
-            if sprite is not None:
-                return sprite
+        if state_name:
+            for folder in self.folders:
+                sprite = self._at(folder, state_name)
+                if sprite is not None:
+                    return sprite
+        if folder_name:
+            for folder in self.folders:
+                sprite = self._at(folder, folder_name)
+                if sprite is not None:
+                    return sprite
         for folder in self.folders:
             sprite = self._at(folder, "companion")
             if sprite is not None:
@@ -163,8 +169,16 @@ class SpriteLibrary:
                 return None
         except OSError:
             return None
+        if hasattr(QImageReader, "setAllocationLimit"):
+            QImageReader.setAllocationLimit(_MAX_IMAGE_ALLOCATION_MB)
         reader = QImageReader(str(path))
         reader.setAutoTransform(True)
+        # Extensions are only a hint. Let Qt identify the real format, then
+        # allow only the three raster formats this app ships and documents.
+        # This keeps a renamed SVG/GIF or an unexpected image plugin out.
+        image_format = bytes(reader.format()).lower()
+        if image_format not in (b"png", b"jpeg", b"jpg", b"webp"):
+            return None
         size: QSize = reader.size()
         if (
             not size.isValid()

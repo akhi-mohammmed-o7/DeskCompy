@@ -952,6 +952,8 @@ class TalkBox(QWidget):
         self._buddy_name = "Buddy"
         self._title = QLabel(self)
         self._title.setGeometry(16, 12, 278, 25)
+        # Nicknames are user text. Never let QLabel auto-detect markup in them.
+        self._title.setTextFormat(Qt.TextFormat.PlainText)
         self._title.setStyleSheet("color:#fff3e5; font: 600 11pt 'Segoe UI';")
         self._history = QPlainTextEdit(self)
         self._history.setGeometry(14, 47, 362, 184)

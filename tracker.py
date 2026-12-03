@@ -91,6 +91,8 @@ class InputTracker(QObject):
         super().__init__(parent)
         self._lock = Lock()
         self._events: deque[tuple[float, str]] = deque(maxlen=4096)
+        # Held-key tokens, not the pynput key objects: a printable KeyCode
+        # carries its character, and this app promises not to retain it.
         self._held: set[object] = set()
         self._fresh_keys = 0
         self._fresh_clicks = 0
@@ -166,12 +168,27 @@ class InputTracker(QObject):
             while self._events and self._events[0][0] < horizon:
                 self._events.popleft()
 
+    @staticmethod
+    def _key_token(key: object) -> object:
+        """A stable per-physical-key id, without the key's character."""
+        virtual_key = getattr(key, "vk", None)
+        if isinstance(virtual_key, int) and virtual_key:
+            return ("vk", virtual_key)
+        if hasattr(key, "char"):
+            # A synthetic or unusual printable key without a virtual-key code:
+            # keep no character and no key object.
+            return ("printable", 0)
+        # Special keys (Shift, arrows, media keys) are hashable enums. Their
+        # identity is the key, not anything the person typed.
+        return ("key", key)
+
     def _on_press(self, key: object) -> None:
         try:
+            token = self._key_token(key)
             with self._lock:
-                if key in self._held:
+                if token in self._held:
                     return
-                self._held.add(key)
+                self._held.add(token)
         except TypeError:
             pass
         except Exception:
@@ -181,7 +198,7 @@ class InputTracker(QObject):
     def _on_release(self, key: object) -> None:
         try:
             with self._lock:
-                self._held.discard(key)
+                self._held.discard(self._key_token(key))
         except TypeError:
             pass
         except Exception:

@@ -14,6 +14,10 @@ from datetime import date, datetime, timedelta
 
 MAX_ENTRIES = 200
 MAX_MINUTES = 600
+# Far longer than a real "YYYY-MM-DDTHH:MM|minutes" entry. Keeping this
+# bounded stops a hand-edited settings file from feeding a huge digit string
+# to int() on older Python versions.
+MAX_ENTRY_LENGTH = 40
 
 
 def record(entries: list[str], minutes: int, *, now: datetime | None = None) -> list[str]:
@@ -26,6 +30,8 @@ def record(entries: list[str], minutes: int, *, now: datetime | None = None) -> 
 
 def parse(entry: str) -> tuple[date, str, int] | None:
     """``(day, HH:MM, minutes)`` or None for anything malformed."""
+    if not isinstance(entry, str) or len(entry) > MAX_ENTRY_LENGTH:
+        return None
     try:
         stamp, raw_minutes = entry.split("|", 1)
         moment = datetime.fromisoformat(stamp)

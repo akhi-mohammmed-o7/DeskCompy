@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import stat
 from pathlib import Path
 
 from characters import BUILTIN_KEYS, CHARACTERS, Character
@@ -33,6 +34,37 @@ MAX_TAGLINE = 70
 MAX_LINE = 90
 MAX_LINES_PER_SITUATION = 6
 MAX_TOTAL_LINES = 60
+# A folder full of untrusted packs must not turn startup into a filesystem
+# crawl. Real users have a handful; this leaves room for plenty.
+MAX_BUDDIES = 64
+MAX_SCAN = 256
+_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+
+
+def _is_link(path: Path) -> bool:
+    """True for symlinks and Windows junctions/reparse points."""
+    try:
+        if path.is_symlink():
+            return True
+        info = path.lstat()
+    except OSError:
+        return False
+    return bool(getattr(info, "st_file_attributes", 0) & _REPARSE_POINT)
+
+
+def _write_new(path: Path, text: str) -> bool:
+    """Create a file only if it does not exist, without following links."""
+    if _is_link(path):
+        return False
+    try:
+        with path.open("x", encoding="utf-8") as handle:
+            handle.write(text)
+        return True
+    except FileExistsError:
+        return False
+    except OSError as exc:
+        log.warning("Could not write %s: %s", path, exc)
+        return False
 
 TEMPLATE_MANIFEST = """{
   "name": "Bean",
@@ -79,7 +111,7 @@ buddy.json fields:
 
 Then restart the companion; folders are read at startup. Files are local;
 the app never downloads or executes anything from this folder. Images are
-rejected if they are over 4 MB or larger than 2048 x 2048, and text is capped
+rejected if they are over 4 MB or larger than 1024 x 1024, and text is capped
 and stripped of invisible control characters.
 """
 
@@ -123,13 +155,18 @@ def _clean_lines(raw: object) -> dict[str, tuple[str, ...]]:
 def _read_manifest(folder: Path) -> dict | None:
     manifest = folder / MANIFEST
     try:
-        if manifest.is_symlink() or not manifest.is_file():
+        if _is_link(manifest) or not manifest.is_file():
             return None
-        if manifest.stat().st_size > MAX_MANIFEST_BYTES:
+        # Read with a hard ceiling instead of trusting a separate stat() call;
+        # a file swapped for a huge one between the check and the read cannot
+        # make the loader allocate unbounded memory.
+        with manifest.open("rb") as handle:
+            payload = handle.read(MAX_MANIFEST_BYTES + 1)
+        if len(payload) > MAX_MANIFEST_BYTES:
             log.warning("Ignoring oversized buddy manifest: %s", manifest)
             return None
-        raw = json.loads(manifest.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, ValueError, RecursionError) as exc:
+        raw = json.loads(payload.decode("utf-8"))
+    except (OSError, UnicodeError, ValueError, RecursionError, OverflowError) as exc:
         # JSONDecodeError is a ValueError. Deeply nested input is bounded by
         # the byte cap but can still trip the parser's recursion guard.
         log.warning("Ignoring unreadable buddy manifest %s: %s", manifest, exc)
@@ -170,15 +207,23 @@ def load_custom_buddies(folders: list[Path] | None = None) -> dict[str, Characte
     roots = custom_dirs() if folders is None else [Path(folder) for folder in folders]
     for root in roots:
         try:
-            if not root.is_dir():
+            if _is_link(root) or not root.is_dir():
                 continue
-            entries = sorted(root.iterdir(), key=lambda item: item.name.lower())
+            entries: list[Path] = []
+            for index, item in enumerate(root.iterdir()):
+                if index >= MAX_SCAN:
+                    log.warning("Stopped scanning %s after %d entries", root, MAX_SCAN)
+                    break
+                entries.append(item)
+            entries.sort(key=lambda item: item.name.lower())
         except OSError as exc:
             log.warning("Could not read buddy folder %s: %s", root, exc)
             continue
         for folder in entries:
+            if len(found) >= MAX_BUDDIES:
+                break
             try:
-                if folder.is_symlink() or not folder.is_dir():
+                if _is_link(folder) or not folder.is_dir():
                     continue
             except OSError:
                 continue
@@ -206,13 +251,27 @@ def install_custom_buddies(folders: list[Path] | None = None) -> dict[str, Chara
 def make_template(root: Path | None = None) -> Path:
     """Create the user buddy folder and a non-loading template, never clobbering."""
     target = buddies_dir() if root is None else Path(root)
-    target.mkdir(parents=True, exist_ok=True)
+    if _is_link(target):
+        log.warning("Refusing to write through a linked buddy folder: %s", target)
+        return target
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        log.warning("Could not create buddy folder %s: %s", target, exc)
+        return target
     readme = target / "README.txt"
     if not readme.exists():
-        readme.write_text(README, encoding="utf-8")
+        _write_new(readme, README)
     template = target / "_template"
-    template.mkdir(exist_ok=True)
+    if _is_link(template):
+        log.warning("Refusing to write through a linked template folder: %s", template)
+        return target
+    try:
+        template.mkdir(exist_ok=True)
+    except OSError as exc:
+        log.warning("Could not create template folder %s: %s", template, exc)
+        return target
     example = template / MANIFEST
     if not example.exists():
-        example.write_text(TEMPLATE_MANIFEST, encoding="utf-8")
+        _write_new(example, TEMPLATE_MANIFEST)
     return target

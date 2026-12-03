@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+import os
+import tempfile
 from dataclasses import asdict, dataclass, field
+from datetime import date
+from pathlib import Path
 
 import focus_history
 from activity import CHILL, GAMING, STUDY, WORK
@@ -13,6 +18,16 @@ from paths import settings_file
 from rewards import ACCESSORY_KEYS, DEFAULT_ACCESSORY
 from safety import clean_text
 from theme import AMBER, COAT_LABELS, NATURAL, PALETTES
+
+# A hand-edited or corrupted settings file must never turn startup into a
+# memory or recursion problem. Real files are only a few kilobytes.
+MAX_SETTINGS_BYTES = 128 * 1024
+MAX_COORD = 1_000_000
+MAX_GLIMMER_SECONDS = 10 * 365 * 24 * 60 * 60
+MAX_FOCUS_MINUTES_TOTAL = 100_000_000.0
+MAX_FOCUS_SESSIONS = 10_000_000
+MAX_EPOCH = 10_000_000_000.0
+MAX_HISTORY_ENTRIES = 64
 
 
 @dataclass
@@ -59,42 +74,104 @@ class Settings:
         path = settings_file()
         data = asdict(self)
         data["schema_version"] = 2
-        payload = json.dumps(data, indent=2)
-        temporary = path.with_suffix(".json.tmp")
+        payload = json.dumps(data, indent=2, allow_nan=False)
+        temporary: Path | None = None
         try:
-            temporary.write_text(payload, encoding="utf-8")
-            temporary.replace(path)
-        except OSError as exc:
+            # A unique, already-open temp file avoids following a predictable
+            # .json.tmp symlink planted beside the settings file.
+            descriptor, name = tempfile.mkstemp(
+                prefix=f".{path.stem}-", suffix=".tmp", dir=str(path.parent)
+            )
+            temporary = Path(name)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                handle.write(payload)
+            os.replace(temporary, path)
+        except (OSError, ValueError) as exc:
             logging.getLogger("lumen").warning("Could not save settings: %s", exc)
+        finally:
+            if temporary is not None:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
 
-def _opt_int(value: object) -> int | None:
+def _finite_number(value: object) -> float | None:
+    """A real, finite JSON number; reject bools, NaN, and infinity."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return int(value)
-
-
-def _opt_float(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    try:
+        number = float(value)
+    except (OverflowError, ValueError):
         return None
-    return float(value)
+    if not math.isfinite(number):
+        return None
+    return number
+
+
+def _opt_int(value: object, *, minimum: int | None = None, maximum: int | None = None) -> int | None:
+    number = _finite_number(value)
+    if number is None:
+        return None
+    if minimum is not None and number < minimum:
+        return None
+    if maximum is not None and number > maximum:
+        return None
+    return int(number)
+
+
+def _opt_float(value: object, *, minimum: float | None = None, maximum: float | None = None) -> float | None:
+    number = _finite_number(value)
+    if number is None:
+        return None
+    if minimum is not None and number < minimum:
+        return None
+    if maximum is not None and number > maximum:
+        return None
+    return number
+
+
+def _reject_constant(value: str) -> float:
+    """JSON's NaN/Infinity extensions are not valid settings values."""
+    raise ValueError(f"invalid JSON number: {value}")
+
+
+def _valid_day(value: object) -> str:
+    if not isinstance(value, str) or len(value) != 10:
+        return ""
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return ""
+    return value
 
 
 def load_settings() -> Settings:
     path = settings_file()
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeError):
+        # Bounded read: a file that grows after a stat() check cannot make the
+        # parser allocate unbounded memory.
+        with path.open("rb") as handle:
+            payload = handle.read(MAX_SETTINGS_BYTES + 1)
+        if len(payload) > MAX_SETTINGS_BYTES:
+            return Settings()
+        raw = json.loads(
+            payload.decode("utf-8"),
+            parse_constant=_reject_constant,
+        )
+    except (OSError, ValueError, UnicodeError, RecursionError, OverflowError):
         return Settings()
     if not isinstance(raw, dict):
         return Settings()
 
     settings = Settings()
-    settings.x = _opt_int(raw.get("x"))
-    settings.y = _opt_int(raw.get("y"))
+    settings.x = _opt_int(raw.get("x"), minimum=-MAX_COORD, maximum=MAX_COORD)
+    settings.y = _opt_int(raw.get("y"), minimum=-MAX_COORD, maximum=MAX_COORD)
     if isinstance(raw.get("water_enabled"), bool):
         settings.water_enabled = raw["water_enabled"]
-    settings.next_water_epoch = _opt_float(raw.get("next_water_epoch"))
+    settings.next_water_epoch = _opt_float(
+        raw.get("next_water_epoch"), minimum=0.0, maximum=MAX_EPOCH
+    )
     if isinstance(raw.get("muted"), bool):
         settings.muted = raw["muted"]
     if isinstance(raw.get("intention"), str):
@@ -104,22 +181,22 @@ def load_settings() -> Settings:
     palette = raw.get("palette")
     if isinstance(palette, str) and palette in PALETTES:
         settings.palette = palette
-    if isinstance(raw.get("glimmer_date"), str):
-        settings.glimmer_date = raw["glimmer_date"]
-    glimmer = raw.get("glimmer_seconds")
-    if isinstance(glimmer, (int, float)) and not isinstance(glimmer, bool) and glimmer >= 0:
-        settings.glimmer_seconds = float(glimmer)
+    settings.glimmer_date = _valid_day(raw.get("glimmer_date"))
+    glimmer = _opt_float(
+        raw.get("glimmer_seconds"), minimum=0.0, maximum=MAX_GLIMMER_SECONDS
+    )
+    if glimmer is not None:
+        settings.glimmer_seconds = glimmer
     history = raw.get("history")
     if isinstance(history, dict):
         clean: dict[str, float] = {}
-        for key, value in history.items():
-            if not isinstance(key, str) or len(key) != 10:
-                continue
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
-                continue
-            if value < 0 or value != value:
-                continue
-            clean[key] = float(value)
+        for index, (key, value) in enumerate(history.items()):
+            if index >= MAX_HISTORY_ENTRIES:
+                break
+            day = _valid_day(key)
+            seconds = _opt_float(value, minimum=0.0, maximum=MAX_GLIMMER_SECONDS)
+            if day and seconds is not None:
+                clean[day] = seconds
         settings.history = dict(sorted(clean.items())[-14:])
     # Older builds had a standing "dim the lights" switch. Dimming is now
     # tied to the focus timer, so a saved veil only means "keep dimming".
@@ -142,7 +219,11 @@ def load_settings() -> Settings:
     # Ambient lines were enabled by default in early builds. Turn that legacy
     # default off once; an explicit opt-in in newer settings is respected.
     schema_version = raw.get("schema_version", 1)
-    if isinstance(schema_version, int) and not isinstance(schema_version, bool) and schema_version >= 2:
+    if (
+        isinstance(schema_version, int)
+        and not isinstance(schema_version, bool)
+        and schema_version >= 2
+    ):
         if isinstance(raw.get("auto_talk"), bool):
             settings.auto_talk = raw["auto_talk"]
     pin = raw.get("activity_pin")
@@ -154,21 +235,29 @@ def load_settings() -> Settings:
     accessory = raw.get("accessory")
     if isinstance(accessory, str) and accessory in ACCESSORY_KEYS:
         settings.accessory = accessory
-    focus_minutes = _opt_int(raw.get("focus_minutes"))
+    focus_minutes = _opt_int(
+        raw.get("focus_minutes"), minimum=-MAX_COORD, maximum=MAX_COORD
+    )
     if focus_minutes is not None:
         settings.focus_minutes = max(5, min(60, focus_minutes))
-    sessions = _opt_int(raw.get("focus_sessions"))
-    if sessions is not None and sessions >= 0:
+    sessions = _opt_int(
+        raw.get("focus_sessions"), minimum=0, maximum=MAX_FOCUS_SESSIONS
+    )
+    if sessions is not None:
         settings.focus_sessions = sessions
-    total = raw.get("focus_minutes_total")
-    if isinstance(total, (int, float)) and not isinstance(total, bool) and total >= 0:
-        settings.focus_minutes_total = float(total)
+    total = _opt_float(
+        raw.get("focus_minutes_total"),
+        minimum=0.0,
+        maximum=MAX_FOCUS_MINUTES_TOTAL,
+    )
+    if total is not None:
+        settings.focus_minutes_total = total
     log = raw.get("focus_log")
     if isinstance(log, list):
         clean_log = [
             item
-            for item in log
+            for item in log[-focus_history.MAX_ENTRIES:]
             if isinstance(item, str) and focus_history.parse(item) is not None
         ]
-        settings.focus_log = clean_log[-focus_history.MAX_ENTRIES:]
+        settings.focus_log = clean_log
     return settings

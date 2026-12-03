@@ -23,7 +23,7 @@ from characters import (  # noqa: E402
 )
 from chatter import Chatter  # noqa: E402
 from converse import MAX_REPLY, VOICES, _rule_for, reply  # noqa: E402
-from custom import load_custom_buddies  # noqa: E402
+from custom import load_custom_buddies, make_template  # noqa: E402
 from safety import clean_slug, clean_text, hex_colour  # noqa: E402
 from settings_store import Settings, load_settings  # noqa: E402
 
@@ -212,6 +212,19 @@ class CustomBuddyTests(unittest.TestCase):
             self._make(Path(second), "bean", {"name": "Second"})
             buddies = load_custom_buddies([Path(first), Path(second)])
             self.assertEqual(buddies["bean"].name, "First")
+
+    def test_template_creation_is_idempotent_and_bounded(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "buddies"
+            make_template(root)
+            readme = root / "README.txt"
+            example = root / "_template" / "buddy.json"
+            self.assertTrue(readme.is_file())
+            self.assertTrue(example.is_file())
+            before = readme.read_text(encoding="utf-8")
+            make_template(root)
+            self.assertEqual(readme.read_text(encoding="utf-8"), before)
+            self.assertLessEqual(example.stat().st_size, 4096)
 
 
 class CustomSettingsTests(unittest.TestCase):
