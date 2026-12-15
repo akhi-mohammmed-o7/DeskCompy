@@ -74,13 +74,63 @@ jobs:
             dist/SHA256SUMS.txt
           if-no-files-found: error
 
+      - name: Write release notes
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version="${tag#v}"
+          cat > dist/RELEASE_NOTES.txt <<'NOTE'
+DeskCompy {{VERSION}} is an unsigned release. No code-signing certificate exists yet; signing is being investigated separately.
+
+What’s new
+- App Environments consolidation.
+- Feedback & Support menu with public GitHub issue forms and optional private feedback.
+- Backup & Restore for focus log, streaks, wardrobe, preferences, and custom buddies.
+- Optional performance indicators (CPU, GPU, RAM, VRAM, CPU temp, GPU temp).
+
+Install
+- Installer: run DeskCompy-Setup.exe. Per-user install, no administrator prompt.
+- Portable: unzip DeskCompy-Portable.zip and run DeskCompy.exe.
+
+Upgrade from 1.6.1
+- The installer overwrites the program files but keeps %APPDATA%\DeskCompy, so your buddy, streak, and wardrobe are preserved.
+- Back up custom buddies and focus data before upgrading if you can.
+
+Unsigned warning
+- This build is not code-signed. Windows may show “Windows protected your PC” on first run.
+- Choose More info → Run anyway only if you downloaded from the official Releases page.
+- Do not disable SmartScreen, Smart App Control, or Defender.
+
+Verify the download
+- The release also publishes SHA256SUMS.txt.
+- In PowerShell: Get-FileHash .\DeskCompy-Setup.exe -Algorithm SHA256
+- Compare the result with the matching line in SHA256SUMS.txt.
+
+Dependency notices
+- See THIRD_PARTY_NOTICES.md for bundled third-party components and known licence information.
+- THIRD_PARTY_NOTICES.md flags PyQt6/Qt and PyWinRT licensing as unresolved.
+
+Code signing
+- No code signing has been applied to this release.
+- Signing is being pursued separately; this release does not wait for it.
+NOTE
+          python - <<'PY'
+import pathlib
+p = pathlib.Path("dist/RELEASE_NOTES.txt")
+p.write_text(p.read_text().replace("{{VERSION}}", "${version}"))
+PY
+
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          assets="dist/DeskCompy-Setup.exe dist/DeskCompy-Portable.zip dist/SHA256SUMS.txt"
+          assets="dist/DeskCompy-Setup.exe dist/DeskCompy-Portable.zip dist/SHA256SUMS.txt THIRD_PARTY_NOTICES.md dist/RELEASE_NOTES.txt"
           gh release create "$GITHUB_REF_NAME" $assets \
-            --title "DeskCompy $GITHUB_REF_NAME" --generate-notes \
+            --title "DeskCompy $GITHUB_REF_NAME — New Features & Improvements" \
+            --notes-file dist/RELEASE_NOTES.txt \
           || gh release upload "$GITHUB_REF_NAME" $assets --clobber
