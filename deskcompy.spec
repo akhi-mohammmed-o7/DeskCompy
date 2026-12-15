@@ -7,18 +7,66 @@ Ship the ``dist/DeskCompy`` folder. An ``assets`` folder created next to
 ``DeskCompy.exe`` overrides the images packed into the build.
 """
 
+import importlib.util
+import sys
+
+from PyInstaller.utils.hooks import (
+    collect_data_files,
+    collect_dynamic_libs,
+    collect_submodules,
+)
+
 block_cipher = None
+
+# PyWinRT is imported lazily by the Music integration, so a build made in an
+# environment that lacks it would silently ship with the integration broken.
+# Fail the build with an actionable message and collect every WinRT module
+# and binary explicitly when it is present.
+winrt_hiddenimports = []
+winrt_binaries = []
+winrt_datas = []
+if sys.platform == "win32":
+    required_winrt = (
+        "winrt.windows.media.control",
+        "winrt.windows.storage.streams",
+        "winrt.windows.foundation",
+        "winrt.windows.foundation.collections",
+    )
+    def _is_missing(name):
+        try:
+            return importlib.util.find_spec(name) is None
+        except (ImportError, ModuleNotFoundError):
+            return True
+
+    missing = [name for name in required_winrt if _is_missing(name)]
+    if missing:
+        raise SystemExit(
+            "DeskCompy's Windows media integration needs the PyWinRT 3.2.1 "
+            "packages from requirements.txt. Install them in this Python "
+            "environment before building:\r\n"
+            "    python -m pip install -r requirements.txt\r\n"
+            "Missing: " + ", ".join(missing)
+        )
+    winrt_hiddenimports = collect_submodules("winrt")
+    winrt_binaries = collect_dynamic_libs("winrt")
+    winrt_datas = collect_data_files("winrt")
+
+release_datas = [
+    ("LICENSE", "LICENSE"),
+    ("docs/THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.md"),
+]
 
 a = Analysis(
     ["main.py"],
     pathex=[],
-    binaries=[],
-    datas=[("assets", "assets")],
+    binaries=winrt_binaries,
+    datas=release_datas + [("assets", "assets")] + winrt_datas,
     hiddenimports=[
         "pynput.keyboard._win32",
         "pynput.mouse._win32",
         "pynput._util.win32",
-    ],
+    ]
+    + winrt_hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -46,6 +94,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    version="installer/DeskCompy-version.txt",
 )
 coll = COLLECT(
     exe,
