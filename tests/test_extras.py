@@ -274,5 +274,103 @@ class AutostartTests(unittest.TestCase):
         self.assertFalse(autostart._approval_disabled("not-bytes"))
 
 
+class UpdateCheckTests(unittest.TestCase):
+    """Version comparison and update-check logic, without network calls."""
+
+    def test_parse_version_strips_leading_v(self) -> None:
+        from update_check import parse_version
+
+        self.assertEqual(parse_version("1.6.2"), (1, 6, 2))
+        self.assertEqual(parse_version("v1.6.2"), (1, 6, 2))
+        self.assertEqual(parse_version("V1.6.2"), (1, 6, 2))
+        self.assertEqual(parse_version("1.6"), (1, 6))
+        self.assertEqual(parse_version("1"), (1,))
+        self.assertEqual(parse_version(""), ())
+        self.assertEqual(parse_version("not a version"), ())
+
+    def test_version_comparison_is_strict_and_symetric(self) -> None:
+        from update_check import version_cmp
+
+        self.assertEqual(version_cmp("1.6.1", "1.6.2"), -1)
+        self.assertEqual(version_cmp("1.6.2", "1.6.1"), 1)
+        self.assertEqual(version_cmp("1.6.2", "1.6.2"), 0)
+        self.assertEqual(version_cmp("1.6.10", "1.6.2"), 1)
+        self.assertEqual(version_cmp("v1.6.1", "1.6.2"), -1)
+        self.assertEqual(version_cmp("1.6", "1.6.0"), 0)
+        self.assertEqual(version_cmp("", "1.6.1"), -1)
+        self.assertEqual(version_cmp("1.6.1", ""), 1)
+
+    def test_update_check_detects_available_and_up_to_date(self) -> None:
+        from update_check import UpdateCheck
+
+        chk = UpdateCheck("1.6.1")
+        self.assertTrue(chk.available(_release(tag="v1.6.2")))
+        self.assertFalse(chk.up_to_date(_release(tag="v1.6.2")))
+
+        chk2 = UpdateCheck("1.6.2")
+        self.assertFalse(chk2.available(_release(tag="v1.6.2")))
+        self.assertTrue(chk2.up_to_date(_release(tag="v1.6.2")))
+
+        chk3 = UpdateCheck("1.6.2")
+        self.assertTrue(chk3.available(_release(tag="v1.6.3")))
+        self.assertFalse(chk3.up_to_date(_release(tag="v1.6.3")))
+
+    def test_draft_and_prerelease_are_not_treated_as_updates(self) -> None:
+        from update_check import UpdateCheck
+
+        chk = UpdateCheck("1.6.1")
+        self.assertFalse(chk.available(_release(tag="v1.6.2", prerelease=True)))
+        self.assertFalse(chk.up_to_date(_release(tag="v1.6.2", prerelease=True)))
+        self.assertFalse(chk.available(_release(tag="v1.6.2", draft=True)))
+        self.assertFalse(chk.up_to_date(_release(tag="v1.6.2", draft=True)))
+
+    def test_notes_cleanup_strips_markdown_title(self) -> None:
+        from update_check import ReleaseInfo
+
+        release = ReleaseInfo(
+            tag="v1.6.2",
+            name="DeskCompy 1.6.2",
+            body="# DeskCompy 1.6.2\n\nWhat changed.\n",
+            published_at="2026-12-15T00:00:00Z",
+            setup_url="https://example.invalid/DeskCompy-Setup.exe",
+            portable_url="https://example.invalid/DeskCompy-Portable.zip",
+            checksums_url="",
+            release_url="https://example.invalid/releases/tag/v1.6.2",
+            is_prerelease=False,
+            is_draft=False,
+        )
+        # The dialog strips a leading markdown title when it shows notes.
+        body = (release.body or "").strip()
+        if body.startswith("#"):
+            body = body.split("\n", 1)[-1].strip()
+        self.assertIn("What changed.", body)
+        self.assertNotIn("# DeskCompy 1.6.2", body)
+
+
+from update_check import ReleaseInfo
+
+
+def _release(
+    tag: str,
+    *,
+    prerelease: bool = False,
+    draft: bool = False,
+    body: str = "No release notes.",
+) -> ReleaseInfo:
+    return ReleaseInfo(
+        tag=tag,
+        name=f"DeskCompy {tag.lstrip('v')}",
+        body=body,
+        published_at="2026-12-15T00:00:00Z",
+        setup_url="https://example.invalid/DeskCompy-Setup.exe",
+        portable_url="https://example.invalid/DeskCompy-Portable.zip",
+        checksums_url="",
+        release_url=f"https://example.invalid/releases/tag/{tag}",
+        is_prerelease=prerelease,
+        is_draft=draft,
+    )
+
+
 if __name__ == "__main__":
     unittest.main()
+

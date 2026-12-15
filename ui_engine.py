@@ -14,8 +14,10 @@ import math
 import random
 import sys
 import time
+from datetime import datetime
 from functools import partial
 from html import escape as html_escape
+from pathlib import Path
 
 from PyQt6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer, QUrl
 from PyQt6.QtGui import (
@@ -37,24 +39,31 @@ from PyQt6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFormLayout,
     QFrame,
+    QHBoxLayout,
     QInputDialog,
     QLabel,
     QLineEdit,
     QMenu,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QRadioButton,
     QScrollArea,
+    QSpinBox,
     QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
 
 import autostart
+import backup
+import feedback
 import focus_history
 import glimmer
+import sysmon
 from activity import (
     ACTIVITY_LABELS,
     AWAY,
@@ -70,7 +79,19 @@ from chatter import Chatter
 from chime import play as play_chime
 from converse import MAX_QUESTION, reply as converse_reply
 from custom import custom_dirs, install_custom_buddies
-from paths import RELEASES_URL, asset_dirs
+from integrations.base import MediaSnapshot, PlaybackStatus
+from integrations.environments import (
+    IMPLEMENTED_ENVIRONMENTS,
+    MUSIC,
+    is_implemented,
+    normalise_app_priority,
+    normalise_priority,
+)
+from integrations.manager import IntegrationManager
+from integrations.manager_ui import IntegrationManagerDialog
+from integrations.music_ui import MusicPanel, MusicWidget
+from paths import LATEST_API_URL, RELEASES_URL, VERSION, asset_dirs
+from update_check import UpdateCheck, latest_release_or_none
 from safety import clean_text
 from painter import CANVAS_H, CANVAS_W, BODY_Y, build_tray_icon, paint_scene
 from reactions import Mirror
@@ -1155,6 +1176,24 @@ class CustomizeDialog(QDialog):
         self.sparkles.setChecked(bool(values.get("mirror_particles", True)))
         layout.addWidget(self.sparkles)
 
+        layout.addWidget(section("Performance indicators"))
+        perf_hint = QLabel(
+            "Pick up to two to show on the plate. Readings stay on this computer."
+        )
+        perf_hint.setObjectName("hint")
+        perf_hint.setWordWrap(True)
+        layout.addWidget(perf_hint)
+        selected = set(values.get("perf_metrics", []) or [])
+        self.perf_boxes: dict[str, QCheckBox] = {}
+        for spec in sysmon.PERF_METRICS:
+            box = QCheckBox(spec.label)
+            box.setToolTip(spec.detail + " Unavailable readings show n/a.")
+            box.setChecked(spec.key in selected)
+            box.toggled.connect(self._limit_perf_choices)
+            self.perf_boxes[spec.key] = box
+            layout.addWidget(box)
+        self._limit_perf_choices()
+
         layout.addWidget(section("Focus timer"))
         self.dim_focus = QCheckBox("Dim the desk while the timer runs")
         self.dim_focus.setChecked(bool(values.get("dim_focus", True)))
@@ -1178,6 +1217,13 @@ class CustomizeDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
+    def _limit_perf_choices(self, *_args) -> None:
+        """At most two indicators, so the plate never turns into a dashboard."""
+        checked = [key for key, box in self.perf_boxes.items() if box.isChecked()]
+        at_limit = len(checked) >= sysmon.MAX_SELECTED_METRICS
+        for box in self.perf_boxes.values():
+            box.setEnabled(not at_limit or box.isChecked())
+
     def values(self) -> dict:
         return {
             "nickname": self.name_edit.text(),
@@ -1189,6 +1235,9 @@ class CustomizeDialog(QDialog):
             "mirror_particles": self.sparkles.isChecked(),
             "dim_focus": self.dim_focus.isChecked(),
             "launch_at_start": self.launch.isChecked(),
+            "perf_metrics": [
+                key for key, box in self.perf_boxes.items() if box.isChecked()
+            ],
         }
 
 
@@ -1347,6 +1396,647 @@ class FocusLogDialog(QDialog):
         layout.addWidget(buttons)
 
 
+FEATURE_QSS = (
+    "QDialog { background: #161022; }"
+    "QLabel { color: #f6f1e8; font: 10pt 'Segoe UI'; }"
+    "QLabel#hint { color: rgba(246, 241, 232, 150); font: 9pt 'Segoe UI'; }"
+    "QLabel#section { color: #ffc79a; font: 600 9pt 'Segoe UI'; margin-top: 5px; }"
+    "QLabel#status { color: #ffe2bd; font: 9pt 'Segoe UI'; }"
+    "QLabel#title { color: #ffe2bd; font: 600 13pt 'Segoe UI'; }"
+    "QPushButton {"
+    " background: rgba(255, 176, 90, 40); color: #fff6ea;"
+    " border: 1px solid rgba(255, 214, 160, 80); border-radius: 8px;"
+    " padding: 6px 14px; font: 10pt 'Segoe UI';"
+    "}"
+    "QPushButton:hover { background: rgba(255, 176, 90, 75); }"
+    "QPushButton:disabled { color: rgba(246, 241, 232, 90);"
+    " background: rgba(255, 255, 255, 0.03); }"
+    "QCheckBox { color: #f6f1e8; font: 10pt 'Segoe UI'; padding: 3px; }"
+    "QSpinBox {"
+    " background: rgba(255, 255, 255, 0.07); color: #fff6ea;"
+    " border: 1px solid rgba(255, 214, 160, 60); border-radius: 7px;"
+    " padding: 3px 6px; font: 10pt 'Segoe UI';"
+    "}"
+)
+
+
+class FeedbackDialog(QDialog):
+    """Where each kind of feedback goes, explained before anything opens."""
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Feedback & Support")
+        self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+        self.setMinimumWidth(470)
+        self.setStyleSheet(FEATURE_QSS)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 14)
+        layout.setSpacing(7)
+
+        title = QLabel("Feedback & Support")
+        title.setObjectName("title")
+        layout.addWidget(title)
+
+        privacy = QLabel(feedback.PRIVACY_NOTE)
+        privacy.setObjectName("hint")
+        privacy.setWordWrap(True)
+        layout.addWidget(privacy)
+
+        self.buttons: dict[str, QPushButton] = {}
+        for category in feedback.CATEGORIES:
+            heading = QLabel(category.label)
+            heading.setObjectName("section")
+            layout.addWidget(heading)
+            description = QLabel(category.description)
+            description.setObjectName("hint")
+            description.setWordWrap(True)
+            layout.addWidget(description)
+            button = QPushButton()
+            if category.private:
+                if feedback.private_feedback_available():
+                    button.setText("Open my email app with a private subject…")
+                    button.clicked.connect(
+                        lambda *_: self._open_private()
+                    )
+                else:
+                    button.setText("Private feedback is not set up in this build")
+                    button.setEnabled(False)
+                    button.setToolTip(
+                        "The project owner has not configured a private contact address yet."
+                    )
+            else:
+                button.setText("Open GitHub issue form…")
+                url = category.url
+                button.clicked.connect(
+                    lambda *_, target=url: self._open_url(target, "GitHub")
+                )
+            self.buttons[category.key] = button
+            layout.addWidget(button)
+
+        heading = QLabel("View existing feedback")
+        heading.setObjectName("section")
+        layout.addWidget(heading)
+        discussions_text = QLabel(
+            "Open-ended suggestions and community replies live in GitHub "
+            "Discussions. If Discussions are not enabled on the repository "
+            "yet, that page may not open."
+        )
+        discussions_text.setObjectName("hint")
+        discussions_text.setWordWrap(True)
+        layout.addWidget(discussions_text)
+        self.discussions_button = QPushButton("Open GitHub Discussions…")
+        self.discussions_button.clicked.connect(
+            lambda *_: self._open_url(
+                feedback.discussions_url(), "GitHub Discussions"
+            )
+        )
+        layout.addWidget(self.discussions_button)
+
+        layout.addWidget(QLabel("Optional diagnostics"))
+        diagnostics_hint = QLabel(
+            "Copy only the DeskCompy version and Windows version if you want to "
+            "paste them into your own message. Nothing is attached or sent."
+        )
+        diagnostics_hint.setObjectName("hint")
+        diagnostics_hint.setWordWrap(True)
+        layout.addWidget(diagnostics_hint)
+        self.copy_button = QPushButton("Copy app info (version and OS only)")
+        self.copy_button.clicked.connect(lambda *_: self._copy_app_info())
+        layout.addWidget(self.copy_button)
+
+        self.status = QLabel("")
+        self.status.setObjectName("status")
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
+
+        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        close.rejected.connect(self.reject)
+        layout.addWidget(close)
+
+    def _set_status(self, text: str) -> None:
+        self.status.setText(text)
+
+    def _open_url(self, url: str, what: str) -> None:
+        if url and QDesktopServices.openUrl(QUrl(url)):
+            self._set_status(f"Opened {what} in your browser.")
+            return
+        self._set_status(f"Could not open {what}. Check your default browser.")
+
+    def _open_private(self) -> None:
+        url = feedback.private_feedback_url("DeskCompy feedback")
+        if not url:
+            self._set_status("Private feedback is not configured.")
+            return
+        if QDesktopServices.openUrl(QUrl(url)):
+            self._set_status("Opened your email app. Nothing was attached.")
+            return
+        self._set_status("Could not open your email app.")
+
+    def _copy_app_info(self) -> None:
+        text = feedback.app_info_text(VERSION)
+        clipboard = QApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(text)
+        self._set_status("Copied app info (version and OS only). Your message is still yours to write.")
+
+
+class UpdateCheckerDialog(QDialog):
+    """Check GitHub for the latest published DeskCompy release.
+
+    It uses the GitHub latest-release API and compares versions with proper
+    semantic version parsing. It never hardcodes a release URL and it never
+    assumes the highest tag is the latest published release.
+    """
+
+    FEATURE_QSS = (
+        "QDialog { background: #161022; }"
+        "QLabel { color: #f6f1e8; font: 10pt 'Segoe UI'; }"
+        "QLabel#hint { color: rgba(246, 241, 232, 150); font: 9pt 'Segoe UI'; }"
+        "QLabel#section { color: #ffc79a; font: 600 9pt 'Segoe UI'; margin-top: 6px; }"
+        "QLabel#status { color: #ffe2bd; font: 9pt 'Segoe UI'; }"
+        "QLabel#title { color: #ffe2bd; font: 600 13pt 'Segoe UI'; }"
+        "QPushButton {"
+        " background: rgba(255, 176, 90, 40); color: #fff6ea;"
+        " border: 1px solid rgba(255, 214, 160, 80); border-radius: 8px;"
+        " padding: 6px 14px; font: 10pt 'Segoe UI';"
+        "}"
+        "QPushButton:hover { background: rgba(255, 176, 90, 75); }"
+        "QPushButton:disabled { color: rgba(246, 241, 232, 90);"
+        " background: rgba(255, 255, 255, 0.03); }"
+    )
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Check for updates")
+        self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+        self.setMinimumWidth(480)
+        self.setStyleSheet(self.FEATURE_QSS)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 14)
+        layout.setSpacing(8)
+
+        title = QLabel("Check for updates")
+        title.setObjectName("title")
+        layout.addWidget(title)
+
+        hint = QLabel(
+            "DeskCompy asks GitHub for the latest published release and compares "
+            "it with this build. Nothing is installed automatically."
+        )
+        hint.setObjectName("hint")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+
+        self.installed_label = QLabel("")
+        self.installed_label.setObjectName("section")
+        layout.addWidget(self.installed_label)
+
+        self.status = QLabel("")
+        self.status.setObjectName("status")
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
+
+        self.latest_group = QLabel("")
+        self.latest_group.setObjectName("section")
+        self.latest_group.setWordWrap(True)
+        layout.addWidget(self.latest_group)
+
+        self.notes = QPlainTextEdit()
+        self.notes.setReadOnly(True)
+        self.notes.setStyleSheet(
+            "QPlainTextEdit {"
+            " background: rgba(255, 255, 255, 0.045); color: #f6f1e8;"
+            " border: 1px solid rgba(255, 214, 160, 40); border-radius: 9px;"
+            " padding: 8px; font: 10pt 'Segoe UI';}"
+        )
+        self.notes.setMaximumBlockCount(60)
+        layout.addWidget(self.notes, 1)
+
+        actions = QHBoxLayout()
+        self.visit_button = QPushButton("Open release page…")
+        self.visit_button.clicked.connect(self._open_release_page)
+        actions.addWidget(self.visit_button)
+        self.download_button = QPushButton("Download installer…")
+        self.download_button.clicked.connect(self._download_installer)
+        actions.addWidget(self.download_button)
+        actions.addStretch(1)
+        layout.addLayout(actions)
+
+        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        close.rejected.connect(self.reject)
+        layout.addWidget(close)
+
+        self._running = False
+        self._release: update_check.ReleaseInfo | None = None
+        self._check()
+
+    def _check(self) -> None:
+        self._running = True
+        self.installed_label.setText(f"This build: DeskCompy {VERSION}")
+        self.status.setText("Checking GitHub for the latest release…")
+        self.latest_group.setText("")
+        self.notes.clear()
+        self.visit_button.setEnabled(False)
+        self.download_button.setEnabled(False)
+        QApplication.processEvents()
+
+        try:
+            release = latest_release_or_none()
+        except Exception:
+            release = None
+
+        self._running = False
+        self._release = release
+        self._show_result(release)
+
+    def _show_result(self, release: update_check.ReleaseInfo | None) -> None:
+        checker = UpdateCheck(VERSION)
+
+        if release is None:
+            self.status.setText(
+                "Could not reach GitHub. If you are offline or GitHub is busy, "
+                "the update check cannot confirm anything right now."
+            )
+            self.latest_group.setText(
+                "Latest release: could not be checked."
+            )
+            self.notes.setText("")
+            self.visit_button.setEnabled(bool(RELEASES_URL))
+            self.download_button.setEnabled(False)
+            self.visit_button.setToolTip(
+                "Opens the releases page in your browser."
+            )
+            self.download_button.setToolTip(
+                "The latest release could not be confirmed."
+            )
+            return
+
+        available = checker.available(release)
+        up_to_date = checker.up_to_date(release)
+
+        published = "unknown date"
+        if release.published_at:
+            try:
+                from datetime import datetime as _datetime
+
+                published = _datetime.fromisoformat(
+                    release.published_at.replace("Z", "+00:00")
+                ).strftime("%Y-%m-%d")
+            except Exception:
+                published = release.published_at
+
+        self.latest_group.setText(
+            f"Latest published release: {release.name} ({release.tag})"
+            f"\nPublished: {published}"
+        )
+
+        if release.body:
+            notes = (release.body or "").strip()
+            if notes.startswith("#"):
+                notes = notes.split("\n", 1)[-1].strip()
+            self.notes.setPlainText(notes or "No release notes available.")
+        else:
+            self.notes.setText("No release notes available.")
+
+        if available:
+            self.status.setText(
+                f"An update is available: DeskCompy {release.tag}."
+            )
+            self.visit_button.setEnabled(True)
+            self.visit_button.setText(
+                f"Open DeskCompy {release.tag} release…"
+            )
+            self.visit_button.setToolTip(release.release_url)
+            self.download_button.setEnabled(bool(release.setup_url))
+            self.download_button.setText(
+                "Download installer…"
+            )
+            self.download_button.setToolTip(
+                "Opens the installer download in your browser."
+            )
+            return
+
+        if up_to_date:
+            self.status.setText(
+                f"You are up to date. This build is DeskCompy {VERSION}; "
+                f"the latest published release is {release.tag}."
+            )
+            self.visit_button.setEnabled(True)
+            self.visit_button.setText(
+                f"Open DeskCompy {release.tag} release…"
+            )
+            self.visit_button.setToolTip(release.release_url)
+            self.download_button.setEnabled(False)
+            self.download_button.setText("Download installer…")
+            self.download_button.setToolTip(
+                "This build is already the latest published release."
+            )
+            return
+
+        if release.is_draft or release.is_prerelease:
+            self.status.setText(
+                "The latest release on GitHub is a draft or prerelease, so it "
+                "is not treated as an available update."
+            )
+            self.visit_button.setEnabled(True)
+            self.visit_button.setText(
+                "Open the latest release on GitHub…"
+            )
+            self.visit_button.setToolTip(release.release_url)
+            self.download_button.setEnabled(False)
+            self.download_button.setText("Download installer…")
+            self.download_button.setToolTip(
+                "No stable update is available."
+            )
+            return
+
+        self.status.setText(
+            "The latest release could not be interpreted as an update."
+        )
+        self.visit_button.setEnabled(True)
+        self.visit_button.setText(
+            "Open the latest release on GitHub…"
+        )
+        self.visit_button.setToolTip(release.release_url)
+        self.download_button.setEnabled(False)
+        self.download_button.setText("Download installer…")
+        self.download_button.setToolTip(
+            "No update could be confirmed."
+        )
+
+    def _open_release_page(self) -> None:
+        if self._release is not None and self._release.release_url:
+            url = self._release.release_url
+        elif RELEASES_URL:
+            url = RELEASES_URL
+        else:
+            url = ""
+        if url and QDesktopServices.openUrl(QUrl(url)):
+            self.status.setText("Opened the release page in your browser.")
+            return
+        self.status.setText("Couldn't open the release page.")
+
+    def _download_installer(self) -> None:
+        if self._release is not None and self._release.setup_url:
+            url = self._release.setup_url
+        else:
+            url = ""
+        if not url:
+            self.status.setText("No installer link is available.")
+            return
+        if QDesktopServices.openUrl(QUrl(url)):
+            self.status.setText("Opened the installer download in your browser.")
+            return
+        self.status.setText("Couldn't open the installer download.")
+
+
+class BackupDialog(QDialog):
+    """Backup & Restore: one portable file, no cloud, clear warnings."""
+
+    def __init__(
+        self,
+        parent,
+        settings,
+        *,
+        on_restore=None,
+        on_apply=None,
+    ) -> None:
+        super().__init__(parent)
+        self._settings = settings
+        self._on_restore = on_restore
+        self._on_apply = on_apply
+        self.setWindowTitle("Backup & Restore")
+        self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+        self.setMinimumWidth(480)
+        self.setStyleSheet(FEATURE_QSS)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 14)
+        layout.setSpacing(8)
+
+        title = QLabel("Backup & Restore")
+        title.setObjectName("title")
+        layout.addWidget(title)
+        hint = QLabel(
+            "One portable file holds your DeskCompy data. Nothing is uploaded.\n"
+            "Includes: focus log, streaks, session counts, wardrobe progress "
+            "and equipped accessory, glimmer history, preferences, and custom "
+            "buddies with their art.\nExcludes: window positions, the startup "
+            "switch, logs, caches and generated sounds."
+        )
+        hint.setObjectName("hint")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+
+        actions = QHBoxLayout()
+        self.export_button = QPushButton("Export Backup…")
+        self.export_button.clicked.connect(lambda *_: self._export())
+        actions.addWidget(self.export_button)
+        self.restore_button = QPushButton("Restore Backup…")
+        self.restore_button.clicked.connect(lambda *_: self._restore())
+        actions.addWidget(self.restore_button)
+        actions.addStretch(1)
+        layout.addLayout(actions)
+
+        self.status = QLabel("")
+        self.status.setObjectName("status")
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
+
+        section = QLabel("Automatic backup")
+        section.setObjectName("section")
+        layout.addWidget(section)
+        self.auto_box = QCheckBox("Back up automatically once a day")
+        self.auto_box.setChecked(bool(settings.auto_backup))
+        self.auto_box.setToolTip(
+            "Runs locally, keeps a limited number of copies, and never uploads."
+        )
+        self.auto_box.toggled.connect(self._on_auto_toggled)
+        layout.addWidget(self.auto_box)
+
+        location_row = QHBoxLayout()
+        self.location_label = QLabel("")
+        self.location_label.setObjectName("hint")
+        self.location_label.setWordWrap(True)
+        location_row.addWidget(self.location_label, 1)
+        change = QPushButton("Change…")
+        change.clicked.connect(lambda *_: self._choose_folder())
+        location_row.addWidget(change)
+        default = QPushButton("Use default")
+        default.clicked.connect(lambda *_: self._use_default_folder())
+        location_row.addWidget(default)
+        layout.addLayout(location_row)
+
+        keep_row = QHBoxLayout()
+        keep_row.addWidget(QLabel("Automatic copies to keep"))
+        self.keep_box = QSpinBox()
+        self.keep_box.setRange(1, backup.MAX_KEEP)
+        self.keep_box.setValue(max(1, min(backup.MAX_KEEP, int(settings.backup_keep or 5))))
+        self.keep_box.setToolTip("Older automatic backups beyond this count are removed.")
+        self.keep_box.valueChanged.connect(self._on_keep_changed)
+        keep_row.addWidget(self.keep_box)
+        keep_row.addStretch(1)
+        layout.addLayout(keep_row)
+
+        self.last_backup_label = QLabel("")
+        self.last_backup_label.setObjectName("hint")
+        layout.addWidget(self.last_backup_label)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self._refresh()
+
+    # --- state -----------------------------------------------------------
+
+    def _refresh(self) -> None:
+        self.location_label.setText(
+            f"Backup folder: {backup.backup_directory(self._settings)}"
+        )
+        last = getattr(self._settings, "last_backup", None)
+        if isinstance(last, (int, float)) and not isinstance(last, bool) and last > 0:
+            try:
+                stamp = datetime.fromtimestamp(float(last)).strftime("%Y-%m-%d %H:%M")
+            except (OverflowError, OSError, ValueError):
+                stamp = "unknown"
+            self.last_backup_label.setText(f"Last automatic backup: {stamp}")
+        else:
+            self.last_backup_label.setText("Last automatic backup: never")
+
+    def _changed(self) -> None:
+        self._refresh()
+        if self._on_apply is not None:
+            self._on_apply()
+
+    def _on_auto_toggled(self, checked: bool) -> None:
+        self._settings.auto_backup = bool(checked)
+        self._changed()
+
+    def _on_keep_changed(self, value: int) -> None:
+        self._settings.backup_keep = max(1, min(backup.MAX_KEEP, int(value)))
+        self._changed()
+
+    def _choose_folder(self) -> None:
+        folder = QFileDialog.getExistingDirectory(
+            self,
+            "Choose backup folder",
+            str(backup.backup_directory(self._settings)),
+        )
+        if not folder:
+            return
+        self._settings.backup_dir = folder[:400]
+        self._changed()
+
+    def _use_default_folder(self) -> None:
+        self._settings.backup_dir = ""
+        self._changed()
+
+    # --- export and restore ----------------------------------------------
+
+    def _export(self) -> None:
+        suggested = str(Path.home() / f"DeskCompy-{VERSION}{backup.BACKUP_SUFFIX}")
+        target, _selected = QFileDialog.getSaveFileName(
+            self,
+            "Export DeskCompy backup",
+            suggested,
+            f"DeskCompy backup (*{backup.BACKUP_SUFFIX})",
+        )
+        if not target:
+            self.status.setText("Export cancelled. Nothing was written.")
+            return
+        path = Path(target)
+        if path.suffix.lower() != backup.BACKUP_SUFFIX:
+            path = path.with_name(path.name + backup.BACKUP_SUFFIX)
+        overwrite = False
+        if path.exists():
+            answer = QMessageBox.question(
+                self,
+                "Replace existing backup?",
+                f"A file named {path.name} already exists. Replace it?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                self.status.setText("Export cancelled. The existing file was kept.")
+                return
+            overwrite = True
+        try:
+            backup.export_backup(
+                path, settings=self._settings, overwrite=overwrite
+            )
+        except (backup.BackupError, OSError) as exc:
+            self.status.setText("Backup could not be saved.")
+            QMessageBox.warning(self, "Backup not saved", str(exc))
+            return
+        self.status.setText(f"Backup saved: {path.name}")
+
+    def _restore(self) -> None:
+        source, _selected = QFileDialog.getOpenFileName(
+            self,
+            "Restore DeskCompy backup",
+            "",
+            f"DeskCompy backup (*{backup.BACKUP_SUFFIX})",
+        )
+        if not source:
+            self.status.setText("Restore cancelled. Nothing was changed.")
+            return
+        self.restore_file(Path(source))
+
+    def restore_file(self, path: Path) -> bool:
+        """Validate, preview, confirm and restore one backup file."""
+        try:
+            parsed = backup.read_backup(path)
+        except backup.BackupError as exc:
+            self.status.setText("Restore failed: not a valid backup.")
+            QMessageBox.warning(self, "Backup not restored", str(exc))
+            return False
+        summary = backup.describe_backup(parsed)
+        preview = backup.preview_text(summary)
+        box = QMessageBox(self)
+        box.setWindowTitle("Restore this backup?")
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setText("Restore DeskCompy data from this backup?")
+        box.setInformativeText(
+            "Restoring replaces your current focus data and preferences. "
+            "A safety backup of your current data is saved first. Custom "
+            "buddies with the same name are replaced; other custom buddies "
+            "are kept."
+        )
+        box.setDetailedText(preview)
+        box.setStandardButtons(
+            QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel
+        )
+        box.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        if box.exec() != QMessageBox.StandardButton.Ok:
+            self.status.setText("Restore cancelled. Nothing was changed.")
+            return False
+        try:
+            report = backup.restore_backup(parsed)
+        except backup.BackupError as exc:
+            self.status.setText("Restore failed. Your previous data was kept.")
+            QMessageBox.warning(self, "Backup not restored", str(exc))
+            return False
+        self.status.setText(
+            f"Restored {report['focus_sessions']} completed sessions and "
+            f"{report['custom_buddies_restored']} custom buddies."
+        )
+        if self._on_restore is not None:
+            self._on_restore()
+        self._refresh()
+        restart = " Restart DeskCompy to load restored custom buddy art." if report["custom_buddies_restored"] else ""
+        QMessageBox.information(
+            self,
+            "Backup restored",
+            "Your DeskCompy data was restored and checked." + restart,
+        )
+        return True
+
+
 class CompanionWindow(QWidget):
     def __init__(self, *, listen: bool = True) -> None:
         super().__init__()
@@ -1408,6 +2098,20 @@ class CompanionWindow(QWidget):
             if self.settings.activity_pin in (STUDY, GAMING, WORK, CHILL)
             else CHILL
         )
+        # Environments live beside the rhythm, not inside it: the existing
+        # activity inference, glimmer earning and chatter stay untouched.
+        self._integrations = IntegrationManager(self.settings, parent=self)
+        self._media: MediaSnapshot | None = None
+        self._primary_environment = ""
+        self._groove_t = 0.0
+        self._groove_logged = False
+        self._music_panel: MusicPanel | None = None
+        self._music_widget: MusicWidget | None = None
+        self._integration_dialog_open = False
+        self._integrations.media_changed.connect(self._on_media_changed)
+        self._integrations.sessions_changed.connect(self._on_sessions_changed)
+        self._integrations.environment_changed.connect(self._on_environment_changed)
+        self._integrations.integration_changed.connect(self._on_integration_changed)
         self._chatter = Chatter(min_gap=self._chatter_gap())
         self._mirror = Mirror()
         self._last_tick = time.monotonic()
@@ -1445,6 +2149,18 @@ class CompanionWindow(QWidget):
         self._veil_dismissed = False
         self.tracker = InputTracker(self)
 
+        self._perf_sampler = sysmon.SystemSampler()
+        self._perf_values: dict[str, float | None] = {}
+        self._perf_line = ""
+        self._perf_timer = QTimer(self)
+        self._perf_timer.setInterval(int(sysmon.DEFAULT_REFRESH_SECONDS * 1000))
+        self._perf_timer.timeout.connect(self._sample_perf)
+        self._auto_backup_retry_at = 0.0
+        self._auto_backup_timer = QTimer(self)
+        self._auto_backup_timer.setInterval(30 * 60 * 1000)
+        self._auto_backup_timer.timeout.connect(self._maybe_auto_backup)
+        self._auto_backup_timer.start()
+
         self._build_actions()
         self._tray: QSystemTrayIcon | None = None
         if tray_ok:
@@ -1472,8 +2188,14 @@ class CompanionWindow(QWidget):
 
         self._refresh_labels()
         self._apply_icon()
+        self._integrations.start()
+        self._apply_perf_settings(prime=True)
+        if self.settings.music_widget_open and self.settings.music_enabled:
+            self._set_music_widget(True, persist=False)
         if listen:
             self.tracker.start()
+        # Run a due automatic backup shortly after startup, off the first paint.
+        QTimer.singleShot(8000, self._maybe_auto_backup)
 
     # --- menus ----------------------------------------------------------
 
@@ -1546,6 +2268,16 @@ class CompanionWindow(QWidget):
         self.act_wardrobe.triggered.connect(lambda *_: self._open_wardrobe())
         self.act_customize = QAction("Customize…", self)
         self.act_customize.triggered.connect(lambda *_: self._customize())
+        self.act_backup = QAction("Backup & Restore…", self)
+        self.act_backup.setToolTip(
+            "Export or restore your focus data, wardrobe progress, preferences and custom buddies."
+        )
+        self.act_backup.triggered.connect(lambda *_: self._open_backup())
+        self.act_feedback = QAction("Feedback & Support…", self)
+        self.act_feedback.setToolTip(
+            "Suggest a feature, report a bug, or send private feedback."
+        )
+        self.act_feedback.triggered.connect(lambda *_: self._open_feedback())
 
         self._activity_group = QActionGroup(self)
         self._activity_group.setExclusive(True)
@@ -1563,6 +2295,53 @@ class CompanionWindow(QWidget):
             action.triggered.connect(partial(self._pin_activity, mode))
             self._activity_group.addAction(action)
             self._activity_actions[mode] = action
+
+        # --- Music / environments ---------------------------------------
+        self.act_music_mode = QAction("Music mode", self)
+        self.act_music_mode.setCheckable(True)
+        self.act_music_mode.setChecked(self.settings.environment_manual == MUSIC)
+        self.act_music_mode.setToolTip(
+            "Keep Music primary until you turn it off. Automatic detection is optional."
+        )
+        self.act_music_mode.triggered.connect(self._toggle_music_mode)
+        self.act_music_panel = QAction("Now playing…", self)
+        self.act_music_panel.setToolTip(
+            "Player, track details and controls in one window."
+        )
+        self.act_music_panel.triggered.connect(lambda *_: self._open_music_panel())
+        self.act_music_widget = QAction("Floating player", self)
+        self.act_music_widget.setCheckable(True)
+        self.act_music_widget.setToolTip(
+            "A small, independent player that never blocks the buddy."
+        )
+        self.act_music_widget.triggered.connect(self._toggle_music_widget)
+        self.act_music_prev = QAction("Previous track", self)
+        self.act_music_prev.triggered.connect(
+            lambda *_: self._integrations.previous()
+        )
+        self.act_music_play = QAction("Play / pause", self)
+        self.act_music_play.triggered.connect(
+            lambda *_: self._integrations.play_pause()
+        )
+        self.act_music_next = QAction("Next track", self)
+        self.act_music_next.triggered.connect(lambda *_: self._integrations.next())
+        self.act_integrations = QAction("Integrations…", self)
+        self.act_integrations.triggered.connect(lambda *_: self._open_integrations())
+
+        self._dance_group = QActionGroup(self)
+        self._dance_group.setExclusive(True)
+        self._dance_actions: dict[str, QAction] = {}
+        for mode, label in (
+            ("auto", "Automatic (follow playback)"),
+            ("on", "Always sway while Music is active"),
+            ("off", "Never dance"),
+        ):
+            action = QAction(label, self)
+            action.setCheckable(True)
+            action.setChecked(self.settings.music_dance == mode)
+            action.triggered.connect(partial(self._set_dance_mode, mode))
+            self._dance_group.addAction(action)
+            self._dance_actions[mode] = action
 
         self._buddy_group = QActionGroup(self)
         self._buddy_group.setExclusive(True)
@@ -1616,10 +2395,26 @@ class CompanionWindow(QWidget):
         activity.setStyleSheet(MENU_QSS)
         for action in self._activity_actions.values():
             activity.addAction(action)
+        music = menu.addMenu("Music")
+        music.setStyleSheet(MENU_QSS)
+        music.addAction(self.act_music_mode)
+        music.addAction(self.act_music_panel)
+        music.addAction(self.act_music_widget)
+        dance = music.addMenu("Dance")
+        dance.setStyleSheet(MENU_QSS)
+        for action in self._dance_actions.values():
+            dance.addAction(action)
+        music.addSeparator()
+        music.addAction(self.act_music_prev)
+        music.addAction(self.act_music_play)
+        music.addAction(self.act_music_next)
+        music.addSeparator()
+        music.addAction(self.act_integrations)
         menu.addAction(self.act_talk)
         menu.addAction(self.act_trick)
         menu.addAction(self.act_wardrobe)
         menu.addAction(self.act_customize)
+        menu.addAction(self.act_backup)
         menu.addSeparator()
         focus = menu.addMenu("Focus")
         focus.setStyleSheet(MENU_QSS)
@@ -1647,6 +2442,7 @@ class CompanionWindow(QWidget):
         menu.addAction(self.act_reset)
         menu.addSeparator()
         menu.addAction(self.act_updates)
+        menu.addAction(self.act_feedback)
         menu.addAction(self.act_close)
 
     def _build_tray(self) -> None:
@@ -1677,6 +2473,18 @@ class CompanionWindow(QWidget):
         return self.settings.nickname or buddy.name
 
     def _activity_label(self) -> str:
+        if self._primary_environment == MUSIC:
+            snapshot = self._media
+            if snapshot is None:
+                return "music · waiting"
+            app = snapshot.app_name
+            if snapshot.status is PlaybackStatus.PLAYING:
+                return f"listening · {app}"
+            if snapshot.status is PlaybackStatus.PAUSED:
+                return f"paused · {app}"
+            if snapshot.status is PlaybackStatus.STOPPED:
+                return f"music · {app}"
+            return f"music · {app}"
         label = ACTIVITY_LABELS.get(self._activity, "here")
         return f"{label} · set" if self.settings.activity_pin != "auto" else label
 
@@ -1726,6 +2534,25 @@ class CompanionWindow(QWidget):
         self.act_ghost.setChecked(self.settings.click_through)
         self.act_trick.setEnabled(self._trick is None)
         self.act_clear.setEnabled(bool(self.settings.intention))
+
+        # Music actions mirror real capabilities; a player that does not allow
+        # next/previous never gets an enabled menu item.
+        snapshot = self._integrations.snapshot
+        caps = snapshot.capabilities if snapshot is not None else None
+        self.act_music_prev.setEnabled(bool(caps and caps.previous))
+        self.act_music_next.setEnabled(bool(caps and caps.next))
+        self.act_music_play.setEnabled(bool(caps and caps.play_pause))
+        playing = bool(snapshot and snapshot.status is PlaybackStatus.PLAYING)
+        self.act_music_play.setText("Pause music" if playing else "Play music")
+        self.act_music_mode.setEnabled(self._integrations.can_activate_music)
+        self.act_music_mode.setChecked(self.settings.environment_manual == MUSIC)
+        widget_open = bool(
+            self._music_widget is not None and self._music_widget.isVisible()
+        )
+        self.act_music_widget.setChecked(widget_open)
+        for mode, action in self._dance_actions.items():
+            action.setChecked(self.settings.music_dance == mode)
+        self.act_integrations.setEnabled(True)
         if self._tray is not None:
             week = glimmer.week_minutes(self.settings)
             self._tray.setToolTip(
@@ -1913,6 +2740,193 @@ class CompanionWindow(QWidget):
         self._refresh_labels()
         self.update()
 
+    # --- environments and music ----------------------------------------
+
+    def _on_media_changed(self, snapshot: object) -> None:
+        self._media = snapshot if isinstance(snapshot, MediaSnapshot) else None
+        logging.getLogger("lumen.integrations.ui").info(
+            "UI media update: %s",
+            None if self._media is None else (self._media.session_id, self._media.status.value),
+        )
+        self._refresh_labels()
+        self.update()
+
+    def _on_sessions_changed(self, sessions: object) -> None:
+        logging.getLogger("lumen.integrations.ui").info(
+            "UI sessions update: count=%d",
+            len(sessions) if isinstance(sessions, (list, tuple)) else 0,
+        )
+        self._refresh_labels()
+
+    def _on_environment_changed(self, environment: object) -> None:
+        self._primary_environment = str(environment or "")
+        logging.getLogger("lumen.integrations.ui").info(
+            "UI environment update: %s", self._primary_environment or "none"
+        )
+        self._refresh_labels()
+        self.update()
+
+    def _on_integration_changed(self, _integration_id: object) -> None:
+        logging.getLogger("lumen.integrations.ui").debug("UI integration update")
+        self._refresh_labels()
+
+    def _groove_active(self) -> bool:
+        if not self.settings.environment_reactions:
+            return False
+        if self.settings.music_dance == "off":
+            return False
+        if self._primary_environment != MUSIC:
+            return False
+        if self.rituals.focus_active() or self._media is None:
+            return False
+        if self.settings.music_dance == "on":
+            return self._media.status in (
+                PlaybackStatus.PLAYING,
+                PlaybackStatus.PAUSED,
+            )
+        return self._media.status is PlaybackStatus.PLAYING
+
+    def _toggle_music_mode(self, checked: bool) -> None:
+        if checked and not self._integrations.can_activate_music:
+            self._say("Music needs an available media integration first.")
+            self._refresh_labels()
+            return
+        self.settings.environment_manual = MUSIC if checked else ""
+        self._integrations.apply_settings(self.settings)
+        self._save()
+        self._refresh_labels()
+        self.update()
+        if checked:
+            self._say("Music mode on. I'll stay with the player.")
+        else:
+            self._say("Back to automatic. I'll read the room again.")
+
+    def _set_dance_mode(self, mode: str, _checked: bool = False) -> None:
+        if mode not in ("auto", "on", "off"):
+            return
+        self.settings.music_dance = mode
+        self._save()
+        self._refresh_labels()
+        self.update()
+
+    def _open_music_panel(self) -> None:
+        if self._music_panel is None:
+            self._music_panel = MusicPanel(
+                self._integrations,
+                self,
+                on_visibility=self._on_music_panel_visibility,
+            )
+        self._music_panel.show()
+        self._music_panel.raise_()
+        self._music_panel.activateWindow()
+        self._update_music_attention()
+
+    def _on_music_panel_visibility(self, _visible: bool) -> None:
+        self._update_music_attention()
+
+    def _toggle_music_widget(self, checked: bool) -> None:
+        self._set_music_widget(bool(checked))
+
+    def _set_music_widget(self, visible: bool, *, persist: bool = True) -> None:
+        if visible:
+            if self._music_widget is None:
+                self._music_widget = MusicWidget(
+                    self._integrations,
+                    on_close=self._on_music_widget_closed,
+                    on_moved=self._on_music_widget_moved,
+                )
+            self._music_widget.place_saved(
+                self.settings.music_widget_x, self.settings.music_widget_y
+            )
+            self._music_widget.show()
+            self._music_widget.raise_()
+            self.settings.music_widget_open = True
+        else:
+            if self._music_widget is not None:
+                self.settings.music_widget_x = self._music_widget.x()
+                self.settings.music_widget_y = self._music_widget.y()
+                self._music_widget.hide()
+            self.settings.music_widget_open = False
+        if persist:
+            self._save()
+        self._update_music_attention()
+        self._refresh_labels()
+
+    def _on_music_widget_closed(self) -> None:
+        if self._music_widget is not None:
+            self.settings.music_widget_x = self._music_widget.x()
+            self.settings.music_widget_y = self._music_widget.y()
+        self.settings.music_widget_open = False
+        self._save()
+        self._update_music_attention()
+        self._refresh_labels()
+
+    def _on_music_widget_moved(self, x: int, y: int) -> None:
+        self.settings.music_widget_x = int(x)
+        self.settings.music_widget_y = int(y)
+        self._save()
+
+    def _update_music_attention(self) -> None:
+        panel_open = bool(
+            self._music_panel is not None and self._music_panel.isVisible()
+        )
+        widget_open = bool(
+            self._music_widget is not None and self._music_widget.isVisible()
+        )
+        self._integrations.set_attention(
+            panel_open or widget_open or self._integration_dialog_open
+        )
+
+    def _open_integrations(self) -> None:
+        self._integration_dialog_open = True
+        self._update_music_attention()
+        dialog = IntegrationManagerDialog(
+            self._integrations, self.settings, self
+        )
+        accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        self._integration_dialog_open = False
+        if accepted:
+            self._apply_integration_values(dialog.values())
+        else:
+            self._update_music_attention()
+            self._integrations.refresh()
+
+    def _apply_integration_values(self, values: dict) -> None:
+        enabled = bool(values.get("music_enabled", self.settings.music_enabled))
+        self.settings.music_enabled = enabled
+        self.settings.music_auto_detect = bool(
+            values.get("music_auto_detect", self.settings.music_auto_detect)
+        )
+        dance = values.get("music_dance")
+        if dance in ("auto", "on", "off"):
+            self.settings.music_dance = str(dance)
+        self.settings.music_manual_session = clean_text(
+            values.get("music_manual_session", ""), 200
+        )
+        manual = values.get("environment_manual", "")
+        self.settings.environment_manual = (
+            str(manual)
+            if isinstance(manual, str)
+            and manual in IMPLEMENTED_ENVIRONMENTS
+            and is_implemented(manual)
+            else ""
+        )
+        if not enabled:
+            self.settings.environment_manual = ""
+        self.settings.environment_priority = normalise_priority(
+            values.get("environment_priority", self.settings.environment_priority)
+        )
+        self.settings.app_priority = normalise_app_priority(
+            values.get("app_priority", self.settings.app_priority)
+        )
+        self.settings.environment_reactions = bool(
+            values.get("environment_reactions", self.settings.environment_reactions)
+        )
+        self._integrations.apply_settings(self.settings)
+        self._save()
+        self._refresh_labels()
+        self.update()
+
     def _customize(self) -> None:
         buddy = get_character(self.settings.character)
         values = {
@@ -1924,6 +2938,7 @@ class CompanionWindow(QWidget):
             "mirror_particles": self.settings.mirror_particles,
             "dim_focus": self.settings.dim_focus,
             "launch_at_start": autostart.is_enabled(),
+            "perf_metrics": list(self.settings.perf_metrics),
         }
         dialog = CustomizeDialog(self, buddy.name, values)
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -1936,6 +2951,9 @@ class CompanionWindow(QWidget):
         self.settings.auto_talk = bool(chosen.get("auto_talk"))
         self.settings.idle_animations = bool(chosen.get("idle_animations"))
         self.settings.mirror_particles = bool(chosen.get("mirror_particles"))
+        self.settings.perf_metrics = sysmon.normalise_metrics(
+            chosen.get("perf_metrics")
+        )
         coat = chosen.get("coat")
         if coat in COAT_LABELS:
             self.settings.coat = str(coat)
@@ -1956,6 +2974,7 @@ class CompanionWindow(QWidget):
         self._chatter.set_min_gap(self._chatter_gap())
         self._next_smalltalk_at = time.monotonic() + 30.0
         self._apply_icon()
+        self._apply_perf_settings(prime=True)
         self._save()
         self._refresh_labels()
         self.update()
@@ -1963,6 +2982,97 @@ class CompanionWindow(QWidget):
             self._say(f"Call me {self.settings.nickname}. I like it.")
         else:
             self._say(f"Back to {buddy.name}. Comfortable.")
+
+    def _open_feedback(self) -> None:
+        dialog = FeedbackDialog(self)
+        dialog.exec()
+
+    def _open_backup(self) -> None:
+        dialog = BackupDialog(
+            self,
+            self.settings,
+            on_restore=self._reload_after_restore,
+            on_apply=self._on_backup_settings_changed,
+        )
+        dialog.exec()
+
+    def _on_backup_settings_changed(self) -> None:
+        self._save()
+        self._maybe_auto_backup()
+
+    def _reload_after_restore(self) -> None:
+        """Pick up restored settings and custom buddies without a restart."""
+        try:
+            install_custom_buddies()
+        except Exception:
+            log.warning("Custom buddies could not be loaded after restore", exc_info=True)
+        fresh = load_settings()
+        current_streak, _best = focus_history.streak(fresh.focus_log)
+        fresh.accessory = rewards.owned_accessory(
+            fresh.accessory,
+            fresh.focus_minutes_total,
+            fresh.focus_sessions,
+            current_streak,
+        )
+        # Restore never changes machine-local values; keep the live ones.
+        fresh.x, fresh.y = self.settings.x, self.settings.y
+        fresh.launch_at_start = self.settings.launch_at_start
+        self.settings.__dict__.update(fresh.__dict__)
+        self._build_buddy_actions()
+        if self._tray is not None:
+            self._refresh_tray_menu()
+        self._integrations.apply_settings(self.settings)
+        self._apply_perf_settings(prime=True)
+        self._refresh_labels()
+        self.update()
+
+    def _apply_perf_settings(self, *, prime: bool = False) -> None:
+        keys = sysmon.normalise_metrics(self.settings.perf_metrics)
+        self.settings.perf_metrics = keys
+        if not keys:
+            self._perf_timer.stop()
+            self._perf_values = {}
+            self._perf_line = ""
+            self.update()
+            return
+        if prime:
+            try:
+                self._perf_values = self._perf_sampler.prime(keys)
+            except Exception:
+                log.debug("Performance priming failed", exc_info=True)
+                self._perf_values = {}
+        if not self._perf_timer.isActive():
+            self._perf_timer.start()
+        self._perf_line = sysmon.format_line(keys, self._perf_values)
+        self.update()
+
+    def _sample_perf(self) -> None:
+        keys = sysmon.normalise_metrics(self.settings.perf_metrics)
+        if not keys:
+            self._perf_timer.stop()
+            return
+        try:
+            self._perf_values = self._perf_sampler.sample(keys)
+        except Exception:
+            log.debug("Performance sample failed", exc_info=True)
+            self._perf_values = {}
+        self._perf_line = sysmon.format_line(keys, self._perf_values)
+        self.update()
+
+    def _maybe_auto_backup(self) -> None:
+        if self._down or not self.settings.auto_backup:
+            return
+        if not backup.auto_backup_due(self.settings):
+            return
+        if time.monotonic() < self._auto_backup_retry_at:
+            return
+        written = backup.run_auto_backup(self.settings)
+        if written is None:
+            # Do not retry every half hour against a missing drive.
+            self._auto_backup_retry_at = time.monotonic() + 3600.0
+            log.warning("Automatic backup was not written; will try again later")
+        else:
+            log.info("Automatic backup written: %s", written.name)
 
     def _open_wardrobe(self) -> None:
         streak_now, _best = focus_history.streak(self.settings.focus_log)
@@ -1995,11 +3105,9 @@ class CompanionWindow(QWidget):
         dialog.exec()
 
     def _open_updates(self) -> None:
-        """Hand the release page to the browser; the app requests nothing itself."""
-        if QDesktopServices.openUrl(QUrl(RELEASES_URL)):
-            return
-        log.warning("Could not open %s", RELEASES_URL)
-        self._say("Couldn't open the release page.")
+        """Check GitHub for the latest published release and offer an update if one exists."""
+        dialog = UpdateCheckerDialog(self)
+        dialog.exec()
 
     def _on_focus_finished(self) -> None:
         minutes = self.rituals.focus_total_minutes()
@@ -2110,6 +3218,7 @@ class CompanionWindow(QWidget):
             not self.settings.idle_animations
             or self.settings.click_through
             or self.rituals.focus_active()
+            or self._primary_environment == MUSIC
             or self._activity == AWAY
         ):
             self._trick_next_at = now + 30.0
@@ -2336,7 +3445,17 @@ class CompanionWindow(QWidget):
             FOCUS: 1.2,
         }.get(visual, 1.5)
         self._phase = (self._phase + step * dt * 3.2) % 628.0
-        if visual == SLEEPING:
+        grooving = self._groove_active()
+        if grooving != self._groove_logged:
+            self._groove_logged = grooving
+            logging.getLogger("lumen.integrations.ui").info(
+                "Buddy groove: %s", "active" if grooving else "inactive"
+            )
+        if grooving:
+            self._groove_t = (self._groove_t + dt * 0.6) % 1.0
+        if grooving:
+            interval = 50
+        elif visual == SLEEPING:
             interval = 180
         elif visual == CALM and not self._mirror.busy and self._celebrate() <= 0:
             interval = 90
@@ -2365,6 +3484,10 @@ class CompanionWindow(QWidget):
     def _visual(self) -> str:
         if self.rituals.focus_active():
             return FOCUS
+        # One primary environment owns the body.  Music settles the rhythm
+        # visuals; the groove gesture supplies the movement instead.
+        if self._primary_environment == MUSIC:
+            return CALM
         if self._activity == AWAY:
             return SLEEPING
         if self._activity == GAMING:
@@ -2454,6 +3577,11 @@ class CompanionWindow(QWidget):
     def paintEvent(self, _event) -> None:  # noqa: N802
         painter = QPainter(self)
         visual = self._visual()
+        gesture = self._trick_gesture
+        gesture_t = self._trick_progress
+        if not gesture and self._groove_active():
+            gesture = "groove"
+            gesture_t = self._groove_t
         paint_scene(
             painter,
             self.width(),
@@ -2480,11 +3608,12 @@ class CompanionWindow(QWidget):
             display_name=self._display_name(),
             coat=self.settings.coat,
             accessory=self.settings.accessory,
+            perf_line=self._perf_line,
             animate=self.settings.idle_animations,
             spin=self._trick_spin,
             sparkle=self._trick_sparkle,
-            gesture=self._trick_gesture,
-            gesture_t=self._trick_progress,
+            gesture=gesture,
+            gesture_t=gesture_t,
         )
         painter.end()
 
@@ -2696,17 +3825,30 @@ class CompanionWindow(QWidget):
         self._anim.stop()
         self._snap.stop()
         self._trick_timer.stop()
+        self._perf_timer.stop()
+        self._auto_backup_timer.stop()
+        try:
+            self._perf_sampler.close()
+        except Exception:
+            pass
         self._trick = None
         if self.isVisible():
             self.settings.x = self.x()
             self.settings.y = self.y()
         self._glimmer_dirty = 0.0
-        self._save()
         self._note.hide()
         self._whisper.hide()
         self._talk.hide()
         self._veil.lift()
         self._mirror.clear()
+        if self._music_panel is not None:
+            self._music_panel.hide()
+        if self._music_widget is not None:
+            self.settings.music_widget_x = self._music_widget.x()
+            self.settings.music_widget_y = self._music_widget.y()
+            self._music_widget.hide()
+        self._save()
+        self._integrations.stop()
         self.rituals.stop()
         self.tracker.stop()
         if self._tray is not None:
