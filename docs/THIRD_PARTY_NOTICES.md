@@ -111,3 +111,20 @@ Potentially blocking until resolved:
 ## Contact
 
 Issues and feedback: https://github.com/akhi-mohammmed-o7/DeskCompy/issues
+
+## Bundled licence texts
+
+The Windows build now ships complete standard licence texts in the `LICENSES/`
+directory beside `LICENSE` and this notice file:
+
+- `LICENSES/GPL-3.0.txt` — GNU General Public License v3.0 (PyQt6).
+- `LICENSES/LGPL-3.0.txt` — GNU Lesser General Public License v3.0
+  (Qt 6 and pynput).
+- `LICENSES/BSD-3-Clause.txt` — BSD 3-Clause License (psutil and similar
+  components).
+
+DeskCompy's own source code is released under the MIT License in `LICENSE`.
+The distributed Windows binary also contains GPLv3/LGPLv3 components. Shipping
+the binary does not make those components MIT-licensed. The combined binary
+must follow the obligations of the bundled components, including their licence
+texts, notices, and any source-availability or relinking terms that apply.

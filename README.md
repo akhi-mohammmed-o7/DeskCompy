@@ -239,6 +239,8 @@ bundled images, so art can be swapped without a rebuild.
   the same dialog.
 
 See [SECURITY.md](SECURITY.md) for the full threat model.
+See [docs/PRIVACY.md](docs/PRIVACY.md) and
+[docs/CODE_SIGNING_POLICY.md](docs/CODE_SIGNING_POLICY.md).
 
 ## Troubleshooting
 
@@ -294,3 +296,6 @@ and 3.13 on Windows. Contributions are welcome — read
 
 [MIT](LICENSE). The buddy art is original vector code, so you can fork it,
 recolour it, and make it your own.
+
+Third-party licence texts are in [LICENSES/](LICENSES/) and
+[docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).

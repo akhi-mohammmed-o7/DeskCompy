@@ -56,6 +56,7 @@ if sys.platform == "win32":
 release_datas = [
     ("LICENSE", "."),
     ("docs/THIRD_PARTY_NOTICES.md", "."),
+    ("LICENSES", "LICENSES"),
 ]
 
 a = Analysis(
@@ -116,3 +117,7 @@ for _source, _name in (
     ("docs/THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.md"),
 ):
     shutil.copy2(Path(SPECPATH) / _source, _dist_app / _name)
+
+_license_dir = Path(SPECPATH) / "LICENSES"
+if _license_dir.is_dir():
+    shutil.copytree(_license_dir, _dist_app / "LICENSES", dirs_exist_ok=True)
