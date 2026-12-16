@@ -19,7 +19,19 @@ from functools import partial
 from html import escape as html_escape
 from pathlib import Path
 
-from PyQt6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer, QUrl
+from PyQt6.QtCore import (
+    QObject,
+    QPoint,
+    QPointF,
+    QRect,
+    QRectF,
+    QRunnable,
+    Qt,
+    QThreadPool,
+    QTimer,
+    QUrl,
+    pyqtSignal,
+)
 from PyQt6.QtGui import (
     QAction,
     QActionGroup,
@@ -91,6 +103,7 @@ from integrations.manager import IntegrationManager
 from integrations.manager_ui import IntegrationManagerDialog
 from integrations.music_ui import MusicPanel, MusicWidget
 from paths import LATEST_API_URL, RELEASES_URL, VERSION, asset_dirs
+import update_check
 from update_check import UpdateCheck, latest_release_or_none
 from safety import clean_text
 from painter import CANVAS_H, CANVAS_W, BODY_Y, build_tray_icon, paint_scene
@@ -1542,8 +1555,34 @@ class FeedbackDialog(QDialog):
         self._set_status("Copied app info (version and OS only). Your message is still yours to write.")
 
 
+class _UpdateFetchSignals(QObject):
+    finished = pyqtSignal(object)
+
+
+class _UpdateFetchTask(QRunnable):
+    """Fetch the latest release off the UI thread so the dialog stays responsive."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.signals = _UpdateFetchSignals()
+        self.setAutoDelete(True)
+
+    def run(self) -> None:  # pragma: no cover - exercised by the UI
+        try:
+            release = latest_release_or_none()
+        except Exception:
+            release = None
+        try:
+            self.signals.finished.emit(release)
+        except RuntimeError:
+            pass
+
+
+_ACTIVE_UPDATE_TASKS: set[_UpdateFetchTask] = set()
+
+
 class UpdateCheckerDialog(QDialog):
-    """Check GitHub for the latest published DeskCompy release.
+    """Check GitHub for the latest published DeskCompy release."
 
     It uses the GitHub latest-release API and compares versions with proper
     semantic version parsing. It never hardcodes a release URL and it never
@@ -1632,6 +1671,7 @@ class UpdateCheckerDialog(QDialog):
 
         self._running = False
         self._release: update_check.ReleaseInfo | None = None
+        self._task: _UpdateFetchTask | None = None
         self._check()
 
     def _check(self) -> None:
@@ -1642,16 +1682,20 @@ class UpdateCheckerDialog(QDialog):
         self.notes.clear()
         self.visit_button.setEnabled(False)
         self.download_button.setEnabled(False)
-        QApplication.processEvents()
 
-        try:
-            release = latest_release_or_none()
-        except Exception:
-            release = None
+        task = _UpdateFetchTask()
+        self._task = task
+        _ACTIVE_UPDATE_TASKS.add(task)
+        task.signals.finished.connect(self._on_fetched)
+        task.signals.finished.connect(
+            lambda _release, t=task: _ACTIVE_UPDATE_TASKS.discard(t)
+        )
+        QThreadPool.globalInstance().start(task)
 
+    def _on_fetched(self, release: object) -> None:
         self._running = False
-        self._release = release
-        self._show_result(release)
+        self._release = release if isinstance(release, update_check.ReleaseInfo) else None
+        self._show_result(self._release)
 
     def _show_result(self, release: update_check.ReleaseInfo | None) -> None:
         checker = UpdateCheck(VERSION)
@@ -1664,7 +1708,7 @@ class UpdateCheckerDialog(QDialog):
             self.latest_group.setText(
                 "Latest release: could not be checked."
             )
-            self.notes.setText("")
+            self.notes.setPlainText("")
             self.visit_button.setEnabled(bool(RELEASES_URL))
             self.download_button.setEnabled(False)
             self.visit_button.setToolTip(
@@ -1700,7 +1744,7 @@ class UpdateCheckerDialog(QDialog):
                 notes = notes.split("\n", 1)[-1].strip()
             self.notes.setPlainText(notes or "No release notes available.")
         else:
-            self.notes.setText("No release notes available.")
+            self.notes.setPlainText("No release notes available.")
 
         if available:
             self.status.setText(
@@ -1717,6 +1761,8 @@ class UpdateCheckerDialog(QDialog):
             )
             self.download_button.setToolTip(
                 "Opens the installer download in your browser."
+                if release.setup_url
+                else "This release does not list a DeskCompy-Setup.exe asset."
             )
             return
 
@@ -2253,7 +2299,7 @@ class CompanionWindow(QWidget):
         self.act_reset = QAction("Reset perch", self)
         self.act_reset.triggered.connect(lambda *_: self._reset_perch())
         self.act_updates = QAction("Check for updates…", self)
-        self.act_updates.setToolTip("Opens the latest DeskCompy release on GitHub.")
+        self.act_updates.setToolTip("Checks GitHub for a newer DeskCompy release.")
         self.act_updates.triggered.connect(lambda *_: self._open_updates())
         self.act_close = QAction("Close Companion", self)
         self.act_close.triggered.connect(lambda *_: self.close())
@@ -3018,11 +3064,28 @@ class CompanionWindow(QWidget):
         fresh.x, fresh.y = self.settings.x, self.settings.y
         fresh.launch_at_start = self.settings.launch_at_start
         self.settings.__dict__.update(fresh.__dict__)
+        # Never let a restore lock the window away if there is no tray icon.
+        if self.settings.click_through and self._tray is None:
+            self.settings.click_through = False
+        self._sprites.refresh_if_due(force=True)
+        self._sprites.set_character(self.settings.character)
+        self._mirror.clear()
+        self._chatter.set_min_gap(self._chatter_gap())
+        if self.settings.activity_pin != "auto":
+            self._set_activity(self.settings.activity_pin, force=True, quiet=True)
+        else:
+            self._judge.align(self._activity)
+        self._apply_icon()
         self._build_buddy_actions()
         if self._tray is not None:
             self._refresh_tray_menu()
         self._integrations.apply_settings(self.settings)
+        self.rituals._prepare_water_schedule()
         self._apply_perf_settings(prime=True)
+        if self.settings.music_widget_open and self.settings.music_enabled:
+            self._set_music_widget(True, persist=False)
+        else:
+            self._set_music_widget(False, persist=False)
         self._refresh_labels()
         self.update()
 

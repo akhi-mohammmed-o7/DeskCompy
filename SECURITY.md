@@ -1,7 +1,8 @@
 # Security notes
 
 DeskCompy is a local desktop toy. It is designed so that nothing it watches,
-loads, or draws can turn into a path, a command, or a network request.
+loads, or draws can turn into a path, a command, or an unexpected network
+request. The only network request is the opt-in update check described below.
 
 ## What the app touches
 
@@ -12,10 +13,30 @@ loads, or draws can turn into a path, a command, or a network request.
   per-second key and click counts is held in memory so the rhythm's steadiness
   can be judged, and cadence is folded into an activity guess a few times a
   second. Those counts die with the process.
-- **No network.** There are no HTTP clients, sockets, telemetry, or automatic
-  update checks in the code. The **Check for updates** menu item passes the
-  fixed GitHub release URL to your default browser through the operating
-  system; it sends no data and makes no request itself. The only file writes
+- **Media metadata stays local.** The optional Windows media integration uses
+  the Windows Global System Media Transport Controls (GSMTC) API to read the
+  active session's app identifier, playback state, supported controls, title,
+  artist, album, and player-supplied artwork. It does not scan processes or
+  windows, read audio, or capture sound. Metadata is held in memory only,
+  never written to the log or settings, and never sent over the network.
+  Artwork is capped at 4 MB and 1024×1024 before decoding, with a small
+  in-memory cache; the panel and floating widget share the same limits. Turn
+  the integration off under **Music ▸ Integrations…** to stop all polling.
+- **One opt-in network request (update check).** There is no telemetry, no
+  automatic update check, no account, and no other network client. Only when
+  the user opens **Check for updates** does `update_check.py` make one HTTPS
+  GET request to the fixed public endpoint
+  `https://api.github.com/repos/akhi-mohammmed-o7/DeskCompy/releases/latest`.
+  It sends only the User-Agent `DeskCompy/1.6.2 (Windows; update checker)`.
+  It sends no token, cookie, account, machine identifier, settings, logs or
+  personal data. As with any HTTPS request, GitHub can see the connection's
+  IP address and standard request metadata. The response is size-capped
+  (512 KB), parsed as untrusted JSON, and held in memory; only short error
+  text may be logged. The check runs off the UI thread with a 15-second
+  timeout. On offline, timeout, rate limit or invalid response, the dialog
+  shows a clear message and DeskCompy keeps working. Asset links are limited
+  to `https://github.com/` and open in the user's browser; the app never
+  downloads or installs an update itself. The only file writes
   are `settings.json`, the optional
   user buddy folder, (when you press the button) a template manifest, the
   generated `lumen-chime.wav` / `lumen-cue-*.wav` files next to the settings,
@@ -32,6 +53,26 @@ loads, or draws can turn into a path, a command, or a network request.
   rules; answers come from static tables. The open chat panel holds a short
   transcript in memory and clears it when closed. Nothing is logged, saved,
   or sent anywhere. There is no model and no API call.
+- **Performance indicators are local.** When the user selects one or two
+  metrics, DeskCompy samples only those every 1.5 s (psutil for CPU/RAM;
+  NVIDIA's local driver library or Windows PDH performance counters for
+  GPU/VRAM/temperature). Readings stay in memory, are never logged or saved,
+  and are never transmitted. `n/a` is shown instead of a fabricated value.
+  Sampling stops when no metric is selected and on exit.
+- **Backups stay local.** Export writes one JSON `.deskcompy-backup` file to a
+  location the user chooses; automatic backups go to
+  `%APPDATA%\DeskCompy\backups` or a chosen folder. They contain user focus
+  data, preferences and custom buddies (manifest and art), never logs,
+  caches, generated sounds or credentials. Imported backups are untrusted
+  input: bounded size, strict JSON, format/version checks, strict folder and
+  file names, no archive extraction, no code execution, no link following,
+  a pre-restore safety backup and rollback on failure. Nothing is uploaded.
+- **Feedback is opt-in and informed.** The Feedback & Support dialog opens a
+  GitHub issue form, GitHub Discussions page, or a configured `mailto:` link
+  in the user's own browser/mail app. DeskCompy submits nothing, attaches
+  nothing, and never reads files, logs, media metadata or personal paths for
+  it. "Copy app info" copies only the app version and Windows version. No API
+  keys or tokens are involved.
 
 ## Untrusted text
 
@@ -81,14 +122,22 @@ crashing the app.
 
 ## Supply chain and distribution
 
-The Windows build is **not code-signed** (certificates cost money), so
-SmartScreen may warn on first launch. The release publishes a SHA-256 checksum
-file next to the installer; verify it if you downloaded from anywhere other
-than this repository's Releases page. The app never downloads or installs an
-update itself: **Check for updates** only opens the fixed GitHub release page
-in your browser, so a new build is always a deliberate download.
+The Windows build is **not code-signed** (no certificate exists yet; the
+SignPath Foundation and paid options were investigated in
+[docs/signing.md](docs/signing.md)), so SmartScreen may warn on first launch.
+Signing would establish a publisher identity, but SmartScreen reputation can
+take time to build and Smart App Control is a separate mechanism; never
+instruct users to disable Windows security. The release publishes a SHA-256
+checksum file next to the installer; verify it if you downloaded from anywhere
+other than this repository's Releases page. The app never downloads or
+installs an update itself: **Check for updates** fetches release metadata at
+the user's request and opens the release/download links in the browser, so a
+new build is always a deliberate download.
 
-Builds run on GitHub Actions from the tagged commit. The workflow has
+The media bridge uses the optional PyWinRT 3.2.1 wheels (`winrt-Windows.*`),
+installed from PyPI like PyQt6. They are ordinary Python extension modules,
+not downloaded at runtime; the app never fetches an integration, plugin, or
+profile. Builds run on GitHub Actions from the tagged commit. The workflow has
 read-only checkout credentials, uses the repository token only to attach the
 release assets, and Dependabot watches the Python and Actions dependencies.
 Treat a custom buddy pack like any other downloaded file: art is decoded by Qt

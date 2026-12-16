@@ -1,9 +1,11 @@
 # DeskCompy 1.6.2 — security, privacy and quality audit
 
-Scope: changes prepared for the local 1.6.2 release candidate (App
-Environments consolidation, Feedback & Support, Backup & Restore, performance
-indicators, packaging, docs). No network service, account, telemetry or
-auto-update mechanism was added.
+Scope: the local 1.6.2 release candidate (App Environments consolidation,
+Feedback & Support, Backup & Restore, performance indicators, packaging, docs,
+and the opt-in update checker). No network service, account, telemetry or
+automatic update mechanism was added. The only network request is the
+user-triggered update check in `update_check.py`: one HTTPS GET to GitHub's
+public latest-release API with a plain User-Agent.
 
 ## Reviewed areas and findings
 
@@ -12,19 +14,28 @@ auto-update mechanism was added.
   local CPU/RAM readings; without it those metrics show `n/a`. PyInstaller is
   optional/build-only. Dependabot still watches pip and GitHub Actions.
 - **PyInstaller packaging**: WinRT modules/binaries explicitly collected; build
-  guard fails if PyWinRT is missing. No changes to UPX (off) or onedir layout.
+  guard fails if PyWinRT is missing. UPX stays off and the layout stays onedir.
   New pure modules are imported statically by `ui_engine.py`/`settings_store.py`
-  so they are included.
+  so they are included. The spec keeps `LICENSE` and `THIRD_PARTY_NOTICES.md`
+  beside `DeskCompy.exe` and inside `_internal`.
 - **File access and permissions**: new writes are only the user-chosen backup
   file, automatic backup files in the chosen/default backups folder,
   `settings.json`, and restored custom buddy files under the existing buddies
   folder. All writes use unique temp files with atomic replace and never follow
-  links/junctions. No administrator rights are requested (installer still
-  `PrivilegesRequired=lowest`).
-- **External URLs**: new URLs are fixed `https://github.com/akhi-mohammmed-o7/DeskCompy/...`
-  links and one optional `mailto:` built only from an owner-configured address.
-  They are opened with `QDesktopServices.openUrl` in the user's browser/mail
-  app; the app makes no HTTP request itself.
+  links/junctions, including the buddies root on restore. No administrator
+  rights are requested (installer still `PrivilegesRequired=lowest`).
+- **External URLs and update check**: fixed `https://github.com/akhi-mohammmed-o7/DeskCompy/...`
+  links and one optional `mailto:` built only from an owner-configured address
+  are opened with `QDesktopServices.openUrl` in the user's browser/mail app.
+  In addition, opening **Check for updates** makes one HTTPS GET request to
+  `https://api.github.com/repos/akhi-mohammmed-o7/DeskCompy/releases/latest`
+  on a `QThreadPool` worker thread with a 15-second timeout so the dialog stays
+  responsive. The request carries only a plain
+  `DeskCompy/1.6.2 (Windows; update checker)` User-Agent. The 512 KB-capped
+  JSON response is parsed as untrusted input, display fields are length-capped,
+  asset links are limited to `https://github.com/`, and nothing is downloaded
+  or installed by the app. Offline, timeout, rate-limit and malformed-response
+  cases are tested and show a clear message.
 - **Feedback flow**: public links point to GitHub issue forms; private option
   is disabled unless `PRIVATE_FEEDBACK_EMAIL` is valid; no body/attachments are
   prefilled; `Copy app info` copies only app version and OS version. No
@@ -39,7 +50,8 @@ auto-update mechanism was added.
   no code execution, symlink refusal, pre-restore safety backup, rollback on
   write or verification failure. Manual export refuses silent overwrite.
   Restore validates settings with the same `settings_from_raw` used for
-  `settings.json`. Unearned Wardrobe accessories are dropped on restore.
+  `settings.json`. Replacing a custom buddy removes stale art files from the
+  previous version. Unearned Wardrobe accessories are dropped on restore.
 - **Machine-specific settings**: window/widget positions, `launch_at_start`,
   water reminder timestamp, `backup_dir`, `last_backup` are excluded from
   backups and kept on restore.
@@ -51,16 +63,17 @@ auto-update mechanism was added.
   (`perf_metrics` capped at 2 known keys; `backup_keep` 1–50;
   `backup_dir` cleaned/length-capped; `last_backup` finite/range-checked).
   Atomic save path unchanged.
-- **Background threads / timers**: no new thread or process. Performance
-  sampling runs on a Qt timer only while metrics are selected (1.5 s); the
-  backup check timer runs every 30 min plus one delayed startup check, and
-  only acts when automatic backup is due. Both stop in `shutdown()`; native
-  PDH/NVML handles close on exit. The existing single WinRT worker thread is
-  unchanged.
+- **Background threads / timers**: the update check uses one short-lived pool
+  worker per user-triggered check; performance sampling runs on a Qt timer only
+  while metrics are selected (1.5 s); the backup check timer runs every 30 min
+  plus one delayed startup check, and only acts when automatic backup is due.
+  All Qt timers stop in `shutdown()`; native PDH/NVML handles close on exit.
+  The existing single WinRT worker thread is unchanged.
 - **Performance monitoring**: local-only, no telemetry, no hardware IDs
   collected, no data written to disk or logs. Malformed/unsupported readings
-  become `n/a`; exceptions are contained. ctypes calls use explicit
-  argtypes/restype; no shell or subprocess is invoked.
+  become `n/a`; exceptions are contained. PDH and NVML ctypes calls use
+  explicit argtypes/restype; no shell or subprocess is invoked. CPU temperature
+  falls back to any reported psutil sensor group.
 - **Installer**: Inno Setup script unchanged except the 1.6.2 version default;
   per-user install, no elevation requirement, settings preserved on uninstall.
 - **Bundled binaries and licences**: existing bundled components unchanged
@@ -68,33 +81,65 @@ auto-update mechanism was added.
   **Open licensing risk**: PyQt6/Qt are GPL v3/commercial (Qt LGPL/GPL/
   commercial); the repository's MIT license does not replace those terms for
   distributed binaries. This is flagged for the owner in `docs/signing.md` and
-  is not changed here.
+  `docs/THIRD_PARTY_NOTICES.md` and is not changed here.
 
 ## Distribution completeness checks
 
-- The project `LICENSE` (MIT) is present in the repository but is **not bundled** in the portable ZIP or the packaged build.
-- No third-party licence or notice file is bundled in the portable ZIP or the packaged build. The distribution therefore does not currently include any on-disk notice covering the bundled PyQt6/Qt, PyQt6-sip, pynput, psutil, OpenSSL, VC runtime or Windows API-set DLLs.
-- The portable ZIP does include `DeskCompy/_internal/assets/PLACE_IMAGES_HERE.txt`, which documents the post-install asset override folder.
-- The portable ZIP bundles a full set of Qt translations (`qt_*.qm`, `qt_help_*.qm`) and Qt plugins. This matches the current PyQt6 onedir build; it is larger than a minimal English-only companion build would need, but it is not a security issue.
+- `LICENSE` (MIT) and `THIRD_PARTY_NOTICES.md` are bundled beside
+  `DeskCompy.exe` in `dist/DeskCompy`, in the installer payload and at the
+  root of `DeskCompy-Portable.zip`, and also inside `_internal`.
+- `THIRD_PARTY_NOTICES.md` lists the bundled components and flags the
+  unresolved PyQt6/Qt licensing question; full licence texts for every bundled
+  component are still not included.
+- The portable ZIP uses forward-slash entry names with `DeskCompy.exe`,
+  `LICENSE` and `THIRD_PARTY_NOTICES.md` at the archive root.
+- The portable ZIP bundles the full Qt plugin set (15 plugins) and Qt
+  translations (99 files). This matches the PyQt6 onedir build; it is larger
+  than a minimal English-only companion build would need, but it is not a
+  security issue.
 
 ## PE metadata
 
-- The packaged `DeskCompy.exe` currently carries **no PE version/product metadata**: `FileVersion`, `ProductVersion`, `ProductName`, `FileDescription`, `CompanyName` and `LegalCopyright` are all empty.
-- The Inno Setup installer already targets `AppVersion=1.6.2` and `AppPublisher=DeskCompy`, so the installer metadata is consistent with the intended release version, but the executable itself does not reflect that.
+- The packaged `DeskCompy.exe` reports FileVersion `1.6.2`, ProductVersion
+  `1.6.2`, ProductName `DeskCompy`, FileDescription `DeskCompy` and CompanyName
+  `DeskCompy`.
+- The Inno Setup installer reports ProductVersion `1.6.2` and ProductName
+  `DeskCompy`.
+- Both are unsigned (`Get-AuthenticodeSignature` reports `NotSigned`).
 
-## Recommended release-readiness fixes (documentation/configuration only)
+## Resolved during this pass
 
-- Set consistent `ProductName=DeskCompy` and `ProductVersion=1.6.2` (and related fields) on the packaged executable in `deskcompy.spec`, so the portable executable carries the same identity the installer already claims.
-- Bundle the project `LICENSE` and a third-party notices file in the distribution. The notices file should list the bundled components and their known licence metadata where established, and should explicitly flag that PyQt6/Qt licensing and the Windows WinRT projection licensing are **not resolved** in this document.
+- Fixed packaging of the licence/notice data files (they were previously
+  copied into folders named after the files) and added top-level copies of
+  `LICENSE` and `THIRD_PARTY_NOTICES.md` beside `DeskCompy.exe`; the existing
+  PE version metadata was verified on the rebuilt executable and installer.
+- Rebuilt the portable ZIP with the application files at the archive root.
+- Removed stale custom-buddy art when a backup replaces a buddy's files.
+- Fixed signal handlers on short-lived dialogs/panels that could outlive the
+  widget, and restored sprite/icon/water/chatter/activity refresh after a
+  restore.
+- Fixed the CPU-temperature sensor fallback and added explicit NVML ctypes
+  signatures.
 
 ## Checks run
 
-- Full headless unit suite including new backup, feedback and performance
-  tests; compile check; packaged build + smoke run (log shows window shown and
-  clean startup); installer and portable ZIP built; SHA-256 checksums written
-  after final binaries.
-- `git status` shows only intended local files; no commit, tag, push, release,
-  Pages deployment or secret changes.
+- `python -m compileall -q ...` passed for application modules, `integrations`
+  and `tests`.
+- Full headless unit suite: **198 tests passed** on Python 3.10.11, Windows,
+  `QT_QPA_PLATFORM=offscreen`. The earlier 192-test suite also passed on
+  Python 3.13.3; CI covers 3.10 and 3.13.
+- Headless smoke check of `CompanionWindow`, `IntegrationManagerDialog`,
+  `MusicPanel` and `MusicWidget` passed.
+- Packaged build: PyInstaller 6.22.3 onedir build succeeded; frozen
+  `DeskCompy.exe` started, acquired the GSMTC session manager and entered the
+  event loop in an isolated temporary `APPDATA` with offscreen Qt.
+- Installer and portable ZIP built from the final source tree; PE metadata,
+  archive layout, licence/notice files, Qt DLL versions (6.12.0.0), WinRT and
+  psutil binaries, and SHA-256 checksums verified.
+- Workflow and issue-form YAML parsed successfully; tag/version check and
+  existing-release handling added to the release workflow.
+- `git status` shows only intended local files; no commit, tag move, push,
+  release, Pages deployment, signing or secret change was made.
 
 ## Remaining risks
 
@@ -102,14 +147,20 @@ auto-update mechanism was added.
    investigation is documented; no certificate or approval exists yet.
 2. **PyQt6 dual licensing** vs SignPath Foundation terms and general binary
    distribution obligations; needs owner decision.
-3. **Cross-device restore** was tested between separate data folders on one
+3. **Git tag mismatch**: remote and local tag `v1.6.2` still point to the old
+   preparation commit `6829f1d`; moving/re-creating the tag is an owner action.
+4. **Installer install/uninstall** was not executed locally because an older
+   DeskCompy is installed at `%LOCALAPPDATA%\Programs\DeskCompy` and running
+   the installer would modify the existing installation and HKCU uninstall
+   entry. Manual verification on a test profile/machine is still needed.
+5. **Cross-device restore** was tested between separate data folders on one
    machine, not on two physical PCs.
-4. **AMD/Intel GPU counters and CPU temperature** are untested on real AMD/
+6. **AMD/Intel GPU counters and CPU temperature** are untested on real AMD/
    Intel hardware/Windows sensor setups; they degrade to `n/a`.
-5. **Private feedback** and **GitHub Discussions** depend on owner actions
+7. **Private feedback** and **GitHub Discussions** depend on owner actions
    (verified contact address; enabling Discussions).
-6. **Python 3.13** unit tests pass after installing PyQt6 and PyWinRT 3.2.1
-   in the 3.13 interpreter; the packaged build was produced with Python 3.10,
-   and no real-hardware live Music/manual checks were done on 3.13.
-7. `psutil` adds a build/runtime dependency for CPU/RAM; the app degrades
+8. **Release workflow build** runs on Python 3.12 while local verification used
+   Python 3.10.11; PyPI lists cp312 win_amd64 wheels for the pinned PyWinRT
+   3.2.1 packages, but the first CI build still must be run and checked.
+9. `psutil` adds a build/runtime dependency for CPU/RAM; the app degrades
    gracefully without it.

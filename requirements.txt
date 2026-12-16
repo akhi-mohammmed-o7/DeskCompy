@@ -1,5 +1,18 @@
 PyQt6>=6.6.0,<7
 pynput>=1.7.7
+# CPU and RAM readings for the optional performance indicators. No network or
+# telemetry is involved; the app still runs without it and shows n/a.
+psutil>=5.9,<8; sys_platform == "win32"
+
+# Windows media-session integration (Music environment).
+# PyWinRT 3.2.1 supports Python 3.10 and was verified on 3.10 and 3.13.
+# Newer Windows-SDK-aligned releases require Python 3.11+.  On other
+# platforms these are not installed, and DeskCompy reports the integration as
+# unavailable instead of failing to start.
+winrt-Windows.Media.Control==3.2.1; sys_platform == "win32"
+winrt-Windows.Storage.Streams==3.2.1; sys_platform == "win32"
+winrt-Windows.Foundation==3.2.1; sys_platform == "win32"
+winrt-Windows.Foundation.Collections==3.2.1; sys_platform == "win32"
 
 # Optional, only when you package the app:
 # pyinstaller>=6.0

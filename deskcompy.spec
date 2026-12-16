@@ -8,7 +8,9 @@ Ship the ``dist/DeskCompy`` folder. An ``assets`` folder created next to
 """
 
 import importlib.util
+import shutil
 import sys
+from pathlib import Path
 
 from PyInstaller.utils.hooks import (
     collect_data_files,
@@ -52,8 +54,8 @@ if sys.platform == "win32":
     winrt_datas = collect_data_files("winrt")
 
 release_datas = [
-    ("LICENSE", "LICENSE"),
-    ("docs/THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.md"),
+    ("LICENSE", "."),
+    ("docs/THIRD_PARTY_NOTICES.md", "."),
 ]
 
 a = Analysis(
@@ -106,3 +108,11 @@ coll = COLLECT(
     upx_exclude=[],
     name="DeskCompy",
 )
+
+# Keep the licence and third-party notices visible beside DeskCompy.exe too.
+_dist_app = Path(DISTPATH) / "DeskCompy"
+for _source, _name in (
+    ("LICENSE", "LICENSE"),
+    ("docs/THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.md"),
+):
+    shutil.copy2(Path(SPECPATH) / _source, _dist_app / _name)

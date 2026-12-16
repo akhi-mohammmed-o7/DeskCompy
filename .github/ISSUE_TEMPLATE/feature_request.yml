@@ -1,0 +1,45 @@
+name: Suggest a feature
+description: An idea for a new feature or an improvement to DeskCompy.
+title: "[Feature] "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. This form is public. Please do not include
+        personal information, file paths, or private configuration.
+  - type: input
+    id: title
+    attributes:
+      label: Feature title
+      description: One short line that names the idea.
+      placeholder: "A quiet mode for meetings"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem you want solved
+      description: What is hard or missing today?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: How should it work from a user's point of view?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context (optional)
+      description: Sketches, similar apps, or anything else that helps.
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I have not included passwords, tokens, personal files, or private information in this request.
+          required: true

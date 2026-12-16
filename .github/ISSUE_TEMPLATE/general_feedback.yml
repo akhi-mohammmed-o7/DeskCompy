@@ -1,0 +1,44 @@
+name: Complaint or general feedback
+description: Share a complaint, a kind word, or general thoughts about DeskCompy.
+title: "[Feedback] "
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This form is public. For anything private, use the project's private
+        contact option instead. Please do not paste personal files, logs,
+        song titles, or private configuration.
+  - type: dropdown
+    id: category
+    attributes:
+      label: Feedback category
+      options:
+        - Complaint
+        - General feedback
+        - Praise
+        - Documentation or website
+        - Privacy concern
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Tell us what happened or what is on your mind.
+    validations:
+      required: true
+  - type: textarea
+    id: ideas
+    attributes:
+      label: Improvement ideas (optional)
+      description: Anything you think would make it better.
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I have not included passwords, tokens, personal files, or private information in this message.
+          required: true

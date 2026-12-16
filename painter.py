@@ -124,6 +124,7 @@ def paint_scene(
     gesture_t: float = 0.0,
     coat: str = NATURAL,
     accessory: str = "",
+    perf_line: str = "",
 ) -> None:
     buddy = get_character(character if isinstance(character, str) else character.key)
     colors = PALETTES.get(palette, PALETTES["amber"])
@@ -246,6 +247,7 @@ def paint_scene(
         clock_text,
         history,
         display_name or buddy.name,
+        perf_line=perf_line,
     )
 
 
@@ -284,6 +286,9 @@ def _gesture_body(gesture: str, progress: float) -> tuple[float, float]:
     if gesture == "binky":
         # A bunny's happy twist-hop: up, flick, down again.
         return 8.0 * math.sin(beat) * rise, -9.0 * abs(math.sin(beat * 2.0)) * rise
+    if gesture == "groove":
+        # A continuous two-beat sway, not a one-shot trick envelope.
+        return 3.2 * math.sin(beat), -2.6 * abs(math.sin(beat * 2.0))
     return 0.0, 0.0
 
 
@@ -711,6 +716,43 @@ def _draw_gesture(
     phase: float,
 ) -> None:
     """Per-character flourishes: wing blur, a tongue, splashes, a throat puff."""
+    if gesture == "groove":
+        # Looping dance accompaniment.  Shape-agnostic on purpose: notes and
+        # soft beat ticks read on every body, including custom buddies.
+        beat = progress * math.tau
+        painter.save()
+        for index, (glyph, side, lift, size) in enumerate(
+            (("♪", -1, -4.0, 10), ("♫", 1, -16.0, 8))
+        ):
+            bob = math.sin(beat * 2.0 + index * 1.7)
+            alpha = int(90 + 90 * abs(math.sin(beat + index * 0.8)))
+            font = QFont("Segoe UI Symbol", size)
+            font.setBold(True)
+            painter.setFont(font)
+            painter.setPen(_qc(colors["core"], alpha))
+            painter.drawText(
+                QRectF(
+                    cx + side * (30 + 3.0 * bob) - 9,
+                    cy + lift + 4.0 * bob,
+                    18,
+                    18,
+                ),
+                Qt.AlignmentFlag.AlignCenter,
+                glyph,
+            )
+        painter.setPen(Qt.PenStyle.NoPen)
+        for index in range(2):
+            pulse = (progress + index * 0.5) % 1.0
+            radius = 12.0 + 20.0 * pulse
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.setPen(
+                QPen(_qc(colors["ring"], int(55 * (1.0 - pulse))), 1.0)
+            )
+            painter.drawEllipse(
+                QPointF(cx, cy + 38), radius, radius * 0.28
+            )
+        painter.restore()
+        return
     rise = _gesture_rise(progress)
     if rise <= 0.02:
         return
@@ -2058,8 +2100,10 @@ def _draw_caption(
     clock_text: str | None,
     history: list[tuple[str, float, bool]] | None,
     display_name: str,
+    *,
+    perf_line: str = "",
 ) -> None:
-    plate_h = 58 if intention else 44
+    plate_h = 44 + (14 if intention else 0) + (13 if perf_line else 0)
     plate = QRectF(PLATE_MARGIN, height - plate_h - 12, width - PLATE_MARGIN * 2, plate_h)
     painter.setPen(QPen(_qc(buddy.accent, 55), 1.0))
     painter.setBrush(_qc(colors["plate"], 140))
@@ -2084,6 +2128,7 @@ def _draw_caption(
         Qt.AlignmentFlag.AlignHCenter,
         status,
     )
+    row_y = plate.y() + 39
     if intention:
         line_font = QFont("Segoe UI", 7)
         line_font.setItalic(True)
@@ -2093,9 +2138,23 @@ def _draw_caption(
             intention, Qt.TextElideMode.ElideRight, int(plate.width()) - 16
         )
         painter.drawText(
-            QRectF(plate.x() + 6, plate.y() + 39, plate.width() - 12, 14),
+            QRectF(plate.x() + 6, row_y, plate.width() - 12, 14),
             Qt.AlignmentFlag.AlignHCenter,
             shown,
+        )
+        row_y += 14
+    if perf_line:
+        perf_font = QFont("Segoe UI", 7)
+        perf_font.setWeight(QFont.Weight.DemiBold)
+        painter.setFont(perf_font)
+        painter.setPen(_qc(colors["ring"], 215))
+        perf_shown = QFontMetrics(perf_font).elidedText(
+            perf_line, Qt.TextElideMode.ElideRight, int(plate.width()) - 16
+        )
+        painter.drawText(
+            QRectF(plate.x() + 6, row_y, plate.width() - 12, 12),
+            Qt.AlignmentFlag.AlignHCenter,
+            perf_shown,
         )
     if history:
         _draw_sparkline(painter, plate, colors, history)

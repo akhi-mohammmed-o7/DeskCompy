@@ -33,6 +33,15 @@ jobs:
           $version = python -c "import paths; print(paths.VERSION)"
           "APP_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+      - name: Check release tag matches version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          if [ "v${APP_VERSION}" != "${GITHUB_REF_NAME}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match paths.VERSION ${APP_VERSION}." >&2
+            exit 1
+          fi
+
       - name: Build application
         run: python -m PyInstaller --noconfirm deskcompy.spec
 
@@ -47,19 +56,32 @@ jobs:
         run: iscc /DAppVersion=$env:APP_VERSION installer\DeskCompy.iss
 
       - name: Build portable zip
-        shell: pwsh
+        shell: python
         run: |
-          Compress-Archive -Path dist/DeskCompy `
-            -DestinationPath "dist/DeskCompy-Portable.zip" -Force
+          import pathlib
+          import zipfile
+
+          root = pathlib.Path("dist/DeskCompy")
+          target = pathlib.Path("dist/DeskCompy-Portable.zip")
+          with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+              for path in sorted(root.rglob("*")):
+                  if path.is_file():
+                      archive.write(path, path.relative_to(root).as_posix())
 
       - name: Write checksums
-        shell: pwsh
+        shell: python
         run: |
-          Get-ChildItem dist -File |
-            Where-Object { $_.Name -like "DeskCompy-*" } |
-            ForEach-Object {
-              "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash)  $($_.Name)"
-            } | Set-Content dist/SHA256SUMS.txt -Encoding utf8
+          import hashlib
+          import pathlib
+
+          lines = []
+          for name in ("DeskCompy-Setup.exe", "DeskCompy-Portable.zip"):
+              path = pathlib.Path("dist") / name
+              digest = hashlib.sha256(path.read_bytes()).hexdigest().upper()
+              lines.append(f"{digest}  {name}")
+          pathlib.Path("dist/SHA256SUMS.txt").write_text(
+              "\n".join(lines) + "\n", encoding="utf-8", newline="\n"
+          )
 
       - name: Show build output
         shell: pwsh
@@ -72,6 +94,7 @@ jobs:
             dist/DeskCompy-Setup.exe
             dist/DeskCompy-Portable.zip
             dist/SHA256SUMS.txt
+            docs/THIRD_PARTY_NOTICES.md
           if-no-files-found: error
 
       - name: Write release notes
@@ -83,45 +106,53 @@ jobs:
           tag="${GITHUB_REF_NAME}"
           version="${tag#v}"
           cat > dist/RELEASE_NOTES.txt <<'NOTE'
-DeskCompy {{VERSION}} is an unsigned release. No code-signing certificate exists yet; signing is being investigated separately.
+          DeskCompy {{VERSION}} is an unsigned release. No code-signing certificate exists yet; signing is being investigated separately.
 
-What’s new
-- App Environments consolidation.
-- Feedback & Support menu with public GitHub issue forms and optional private feedback.
-- Backup & Restore for focus log, streaks, wardrobe, preferences, and custom buddies.
-- Optional performance indicators (CPU, GPU, RAM, VRAM, CPU temp, GPU temp).
+          What’s new
+          - Windows media sessions (GSMTC): now playing panel, floating player, supported play/pause/previous/next controls, and a buddy groove while Music is primary.
+          - Feedback & Support menu with public GitHub issue forms and optional private feedback.
+          - Backup & Restore for focus log, streaks, wardrobe, preferences, and custom buddies, plus optional daily local backups.
+          - Optional performance indicators (CPU, GPU, RAM, VRAM, CPU temp, GPU temp).
+          - Opt-in update checker that reads GitHub Releases and opens download links in your browser.
+          - Settings schema 4 with automatic migration from older versions.
 
-Install
-- Installer: run DeskCompy-Setup.exe. Per-user install, no administrator prompt.
-- Portable: unzip DeskCompy-Portable.zip and run DeskCompy.exe.
+          Install
+          - Installer: run DeskCompy-Setup.exe. Per-user install, no administrator prompt.
+          - Portable: unzip DeskCompy-Portable.zip and run DeskCompy.exe.
 
-Upgrade from 1.6.1
-- The installer overwrites the program files but keeps %APPDATA%\DeskCompy, so your buddy, streak, and wardrobe are preserved.
-- Back up custom buddies and focus data before upgrading if you can.
+          Upgrade from 1.6.1
+          - The installer overwrites the program files but keeps %APPDATA%\DeskCompy, so your buddy, streak, and wardrobe are preserved.
+          - Back up custom buddies and focus data before upgrading if you can.
 
-Unsigned warning
-- This build is not code-signed. Windows may show “Windows protected your PC” on first run.
-- Choose More info → Run anyway only if you downloaded from the official Releases page.
-- Do not disable SmartScreen, Smart App Control, or Defender.
+          Unsigned warning
+          - This build is not code-signed. Windows may show “Windows protected your PC” on first run.
+          - Choose More info → Run anyway only if you downloaded from the official Releases page.
+          - Do not disable SmartScreen, Smart App Control, or Defender.
 
-Verify the download
-- The release also publishes SHA256SUMS.txt.
-- In PowerShell: Get-FileHash .\DeskCompy-Setup.exe -Algorithm SHA256
-- Compare the result with the matching line in SHA256SUMS.txt.
+          Verify the download
+          - The release also publishes SHA256SUMS.txt.
+          - In PowerShell: Get-FileHash .\DeskCompy-Setup.exe -Algorithm SHA256
+          - Compare the result with the matching line in SHA256SUMS.txt.
 
-Dependency notices
-- See THIRD_PARTY_NOTICES.md for bundled third-party components and known licence information.
-- THIRD_PARTY_NOTICES.md flags PyQt6/Qt and PyWinRT licensing as unresolved.
+          Dependency notices
+          - See THIRD_PARTY_NOTICES.md for bundled third-party components and known licence information.
+          - The bundled PyQt6/Qt runtime is GPL-3.0/LGPL-3.0 or commercial from Riverbank/Qt; see THIRD_PARTY_NOTICES.md for the open licensing question.
 
-Code signing
-- No code signing has been applied to this release.
-- Signing is being pursued separately; this release does not wait for it.
-NOTE
-          python - <<'PY'
-import pathlib
-p = pathlib.Path("dist/RELEASE_NOTES.txt")
-p.write_text(p.read_text().replace("{{VERSION}}", "${version}"))
-PY
+          Code signing
+          - No code signing has been applied to this release.
+          - Signing is being pursued separately; this release does not wait for it.
+          NOTE
+          RELEASE_VERSION="$version" python - <<'PY'
+          import os
+          import pathlib
+
+          p = pathlib.Path("dist/RELEASE_NOTES.txt")
+          text = p.read_text(encoding="utf-8")
+          p.write_text(
+              text.replace("{{VERSION}}", os.environ["RELEASE_VERSION"]),
+              encoding="utf-8",
+          )
+          PY
 
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/')
@@ -129,8 +160,17 @@ PY
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          assets="dist/DeskCompy-Setup.exe dist/DeskCompy-Portable.zip dist/SHA256SUMS.txt THIRD_PARTY_NOTICES.md dist/RELEASE_NOTES.txt"
-          gh release create "$GITHUB_REF_NAME" $assets \
-            --title "DeskCompy $GITHUB_REF_NAME — New Features & Improvements" \
-            --notes-file dist/RELEASE_NOTES.txt \
-          || gh release upload "$GITHUB_REF_NAME" $assets --clobber
+          assets="dist/DeskCompy-Setup.exe dist/DeskCompy-Portable.zip dist/SHA256SUMS.txt docs/THIRD_PARTY_NOTICES.md dist/RELEASE_NOTES.txt"
+          title="DeskCompy $GITHUB_REF_NAME — New Features & Improvements"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" $assets --clobber
+            gh release edit "$GITHUB_REF_NAME" \
+              --title "$title" \
+              --notes-file dist/RELEASE_NOTES.txt \
+              --draft=false --prerelease=false --latest
+          else
+            gh release create "$GITHUB_REF_NAME" $assets \
+              --title "$title" \
+              --notes-file dist/RELEASE_NOTES.txt \
+              --latest
+          fi

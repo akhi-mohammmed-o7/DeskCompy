@@ -13,11 +13,20 @@ from pathlib import Path
 
 import focus_history
 from activity import CHILL, GAMING, STUDY, WORK
+from integrations.environments import (
+    DEFAULT_ENVIRONMENT_PRIORITY,
+    IMPLEMENTED_ENVIRONMENTS,
+    normalise_app_priority,
+    normalise_priority,
+)
 from characters import CHARACTERS, DEFAULT_CHARACTER
 from paths import settings_file
 from rewards import ACCESSORY_KEYS, DEFAULT_ACCESSORY
 from safety import clean_text
+from sysmon import normalise_metrics
 from theme import AMBER, COAT_LABELS, NATURAL, PALETTES
+
+SCHEMA_VERSION = 4
 
 # A hand-edited or corrupted settings file must never turn startup into a
 # memory or recursion problem. Real files are only a few kilobytes.
@@ -28,6 +37,8 @@ MAX_FOCUS_MINUTES_TOTAL = 100_000_000.0
 MAX_FOCUS_SESSIONS = 10_000_000
 MAX_EPOCH = 10_000_000_000.0
 MAX_HISTORY_ENTRIES = 64
+MAX_BACKUP_KEEP = 50
+MAX_BACKUP_DIR = 400
 
 
 @dataclass
@@ -69,31 +80,78 @@ class Settings:
     focus_minutes_total: float = 0.0
     # Finished sessions as "YYYY-MM-DDTHH:MM|minutes"; drives the log and streaks.
     focus_log: list[str] = field(default_factory=list)
+    # --- App Environments & Integrations ---------------------------------
+    # Music integration and environment behaviour.  These are additive: an
+    # older settings file simply gets the defaults.
+    music_enabled: bool = True
+    music_auto_detect: bool = True
+    # "auto" follows playback, "on" sways whenever Music is primary, "off"
+    # never dances.  Manual override of the automatic reaction.
+    music_dance: str = "auto"
+    music_manual_session: str = ""
+    music_widget_open: bool = False
+    music_widget_x: int | None = None
+    music_widget_y: int | None = None
+    # "" means automatic environment selection.
+    environment_manual: str = ""
+    environment_reactions: bool = True
+    environment_priority: list[str] = field(
+        default_factory=lambda: list(DEFAULT_ENVIRONMENT_PRIORITY)
+    )
+    # Preferred media applications when several sessions are active.
+    app_priority: list[str] = field(default_factory=list)
+    # --- Performance indicators (schema 4) --------------------------------
+    # Up to two metric keys shown on the perch plate; empty means off.
+    perf_metrics: list[str] = field(default_factory=list)
+    # --- Backup & Restore (schema 4) --------------------------------------
+    auto_backup: bool = False
+    # Empty means the default per-user backups folder.
+    backup_dir: str = ""
+    backup_keep: int = 5
+    # Epoch seconds of the last automatic backup, or None.
+    last_backup: float | None = None
 
     def save(self) -> None:
-        path = settings_file()
-        data = asdict(self)
-        data["schema_version"] = 2
-        payload = json.dumps(data, indent=2, allow_nan=False)
-        temporary: Path | None = None
-        try:
-            # A unique, already-open temp file avoids following a predictable
-            # .json.tmp symlink planted beside the settings file.
-            descriptor, name = tempfile.mkstemp(
-                prefix=f".{path.stem}-", suffix=".tmp", dir=str(path.parent)
-            )
-            temporary = Path(name)
-            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                handle.write(payload)
-            os.replace(temporary, path)
-        except (OSError, ValueError) as exc:
-            logging.getLogger("lumen").warning("Could not save settings: %s", exc)
-        finally:
-            if temporary is not None:
-                try:
-                    temporary.unlink(missing_ok=True)
-                except OSError:
-                    pass
+        save_settings(self)
+
+
+def dump_settings(settings: Settings) -> str:
+    """The exact JSON text written for these settings (schema-tagged)."""
+    data = asdict(settings)
+    data["schema_version"] = SCHEMA_VERSION
+    return json.dumps(data, indent=2, allow_nan=False)
+
+
+def save_settings(settings: Settings, path: Path | None = None) -> bool:
+    """Write settings atomically. Returns False (and logs) on failure."""
+    target = settings_file() if path is None else Path(path)
+    try:
+        payload = dump_settings(settings)
+    except (TypeError, ValueError) as exc:
+        logging.getLogger("lumen").warning("Could not encode settings: %s", exc)
+        return False
+    temporary: Path | None = None
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # A unique, already-open temp file avoids following a predictable
+        # .json.tmp symlink planted beside the settings file.
+        descriptor, name = tempfile.mkstemp(
+            prefix=f".{target.stem}-", suffix=".tmp", dir=str(target.parent)
+        )
+        temporary = Path(name)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+        os.replace(temporary, target)
+        return True
+    except (OSError, ValueError) as exc:
+        logging.getLogger("lumen").warning("Could not save settings: %s", exc)
+        return False
+    finally:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def _finite_number(value: object) -> float | None:
@@ -146,21 +204,8 @@ def _valid_day(value: object) -> str:
     return value
 
 
-def load_settings() -> Settings:
-    path = settings_file()
-    try:
-        # Bounded read: a file that grows after a stat() check cannot make the
-        # parser allocate unbounded memory.
-        with path.open("rb") as handle:
-            payload = handle.read(MAX_SETTINGS_BYTES + 1)
-        if len(payload) > MAX_SETTINGS_BYTES:
-            return Settings()
-        raw = json.loads(
-            payload.decode("utf-8"),
-            parse_constant=_reject_constant,
-        )
-    except (OSError, ValueError, UnicodeError, RecursionError, OverflowError):
-        return Settings()
+def settings_from_raw(raw: object) -> Settings:
+    """Validate an untrusted decoded settings object (file or backup)."""
     if not isinstance(raw, dict):
         return Settings()
 
@@ -260,4 +305,68 @@ def load_settings() -> Settings:
             if isinstance(item, str) and focus_history.parse(item) is not None
         ]
         settings.focus_log = clean_log
+
+    # --- App Environments & Integrations ---------------------------------
+    for field_name in (
+        "music_enabled",
+        "music_auto_detect",
+        "music_widget_open",
+        "environment_reactions",
+    ):
+        if isinstance(raw.get(field_name), bool):
+            setattr(settings, field_name, raw[field_name])
+    dance = raw.get("music_dance")
+    if dance in ("auto", "on", "off"):
+        settings.music_dance = dance
+    if isinstance(raw.get("music_manual_session"), str):
+        settings.music_manual_session = clean_text(
+            raw["music_manual_session"], 200
+        )
+    settings.music_widget_x = _opt_int(
+        raw.get("music_widget_x"), minimum=-MAX_COORD, maximum=MAX_COORD
+    )
+    settings.music_widget_y = _opt_int(
+        raw.get("music_widget_y"), minimum=-MAX_COORD, maximum=MAX_COORD
+    )
+    manual_environment = raw.get("environment_manual")
+    if isinstance(manual_environment, str) and manual_environment in IMPLEMENTED_ENVIRONMENTS:
+        settings.environment_manual = manual_environment
+    settings.environment_priority = normalise_priority(
+        raw.get("environment_priority")
+    )
+    settings.app_priority = normalise_app_priority(raw.get("app_priority"))
+
+    # --- Performance indicators (schema 4) --------------------------------
+    settings.perf_metrics = normalise_metrics(raw.get("perf_metrics"))
+
+    # --- Backup & Restore (schema 4) --------------------------------------
+    if isinstance(raw.get("auto_backup"), bool):
+        settings.auto_backup = raw["auto_backup"]
+    backup_dir = raw.get("backup_dir")
+    if isinstance(backup_dir, str):
+        settings.backup_dir = clean_text(backup_dir, MAX_BACKUP_DIR)
+    keep = _opt_int(raw.get("backup_keep"), minimum=1, maximum=MAX_BACKUP_KEEP)
+    if keep is not None:
+        settings.backup_keep = keep
+    settings.last_backup = _opt_float(
+        raw.get("last_backup"), minimum=0.0, maximum=MAX_EPOCH
+    )
     return settings
+
+
+def load_settings(path: Path | None = None) -> Settings:
+    target = settings_file() if path is None else Path(path)
+    try:
+        # Bounded read: a file that grows after a stat() check cannot make the
+        # parser allocate unbounded memory.
+        with target.open("rb") as handle:
+            payload = handle.read(MAX_SETTINGS_BYTES + 1)
+        if len(payload) > MAX_SETTINGS_BYTES:
+            return Settings()
+        raw = json.loads(
+            payload.decode("utf-8"),
+            parse_constant=_reject_constant,
+        )
+    except (OSError, ValueError, UnicodeError, RecursionError, OverflowError):
+        return Settings()
+    return settings_from_raw(raw)

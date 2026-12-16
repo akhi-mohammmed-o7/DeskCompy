@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Ask a question or share an idea
+    url: https://github.com/akhi-mohammmed-o7/DeskCompy/discussions
+    about: Open-ended suggestions and community conversations (available when GitHub Discussions is enabled).
+  - name: DeskCompy website
+    url: https://akhi-mohammmed-o7.github.io/DeskCompy/
+    about: Downloads, release notes and privacy information.

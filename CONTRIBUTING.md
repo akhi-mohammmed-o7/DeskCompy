@@ -1,8 +1,9 @@
 # Contributing to DeskCompy
 
 Thanks for wanting to make the desk a little friendlier. This project is a
-single-process PyQt6 app with no network layer; keep it that way unless a
-change is explicitly about adding one.
+single-process PyQt6 app. Its only network request is the opt-in update check
+in `update_check.py`; keep all other features offline unless a change is
+explicitly about adding a network feature.
 
 ## Set up
 
@@ -25,10 +26,12 @@ start-with-Windows toggle are Windows-specific and untested elsewhere.
 python -m unittest discover -s tests
 ```
 
-CI runs the same suite on Windows for Python 3.10 and 3.12 with
+CI runs the same suite on Windows for Python 3.10 and 3.13 with
 `QT_QPA_PLATFORM=offscreen`. Please keep tests headless: no real timers, no
 audio playback, no global hooks. Monkeypatch `settings_store.settings_file` to
-a temporary path whenever a test loads or saves settings.
+a temporary path whenever a test loads or saves settings, and pass explicit
+`settings_target` / `buddies_target` folders when testing Backup & Restore so a
+test can never touch real `%APPDATA%\DeskCompy` data.
 
 Adding a test for a new rule is expected. A bug fix without a regression test
 is usually not ready.
@@ -41,7 +44,8 @@ is usually not ready.
   helpers, `from __future__ import annotations` where the file already uses it.
 - Keep painting in `painter.py`, state/persistence in `settings_store.py`, and
   window/menu wiring in `ui_engine.py`.
-- No network calls, no reading key values, window titles, or screen contents.
+- No network calls except the opt-in update check in `update_check.py`; no
+  reading of key values, window titles, or screen contents.
 - Text that a user can supply must go through `safety.clean_text`; file paths
   must stay inside the user buddy folder.
 
@@ -62,6 +66,15 @@ screenshot in `docs/screenshots/`, and run the buddy tests.
 
 **A new activity rule.** Keep it cadence-only, update `activity.py` and
 `tests/test_rhythm.py`, and document the behaviour in the README.
+
+**A new saved setting.** Add it to `Settings` in `settings_store.py`, validate
+it inside `settings_from_raw`, bump the schema version only when old files need
+a migration, and decide whether it is user data (include in backups) or
+machine-local (add to `backup.EXCLUDED_SETTINGS`). Extend the round-trip tests.
+
+**A new performance metric.** Add a `MetricSpec` to `sysmon.PERF_METRICS` and a
+reader in `SystemSampler._read`; return `None` when unavailable. The plate line
+and Customize dialog pick it up automatically.
 
 ## Pull requests
 

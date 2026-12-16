@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.12"]
+        python-version: ["3.10", "3.13"]
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
@@ -39,7 +39,7 @@ jobs:
           pip install -r requirements.txt
 
       - name: Compile sources
-        run: python -m compileall -q activity.py characters.py chatter.py chime.py converse.py custom.py focus_history.py glimmer.py main.py painter.py paths.py reactions.py rewards.py rituals.py safety.py settings_store.py sounds.py sprites.py states.py theme.py tracker.py tricks.py ui_engine.py
+        run: python -m compileall -q activity.py autostart.py backup.py characters.py chatter.py chime.py converse.py custom.py feedback.py focus_history.py glimmer.py main.py painter.py paths.py reactions.py rewards.py rituals.py safety.py settings_store.py sounds.py sprites.py states.py sysmon.py theme.py tracker.py tricks.py ui_engine.py update_check.py integrations tests
 
       - name: Run tests
         run: python -m unittest discover -s tests -v

@@ -2,7 +2,7 @@
 ;
 ; Build locally:
 ;   pyinstaller --noconfirm deskcompy.spec
-;   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.6.1 installer\DeskCompy.iss
+;   "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.6.2 installer\DeskCompy.iss
 ;
 ; The output is dist\DeskCompy-Setup.exe for every version, so the download
 ; link can stay stable. Installing per user means
@@ -13,7 +13,7 @@
 #define AppPublisher "DeskCompy"
 #define AppExe "DeskCompy.exe"
 #ifndef AppVersion
-  #define AppVersion "1.6.1"
+  #define AppVersion "1.6.2"
 #endif
 
 [Setup]

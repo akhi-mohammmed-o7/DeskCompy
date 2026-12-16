@@ -9,6 +9,7 @@ env/
 # Builds
 build/
 dist/
+rc/
 *.spec.bak
 
 # Local runtime state (also lives under %APPDATA%\DeskCompy)
