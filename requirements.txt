@@ -1,4 +1,4 @@
-PyQt6>=6.6.0,<7
+PyQt6>=6.12.1,<7
 pynput>=1.7.7
 # CPU and RAM readings for the optional performance indicators. No network or
 # telemetry is involved; the app still runs without it and shows n/a.
