@@ -27,6 +27,9 @@ from PyQt6.QtCore import (
     QRectF,
     QRunnable,
     Qt,
+    QAbstractAnimation,
+    QEasingCurve,
+    QPropertyAnimation,
     QThreadPool,
     QTimer,
     QUrl,
@@ -665,33 +668,9 @@ from tricks import DASH, PEEK, Trick, sample as sample_trick, tricks_for
 
 
 
-log = logging.getLogger("lumen")
+from theme import DIALOG_QSS, FEATURE_QSS, MENU_QSS
 
-MENU_QSS = """
-QMenu {
-    background-color: rgba(22, 16, 34, 235);
-    color: #f6f1e8;
-    border: 1px solid rgba(255, 214, 160, 80);
-    border-radius: 10px;
-    padding: 6px;
-}
-QMenu::item {
-    padding: 6px 18px;
-    border-radius: 6px;
-    background: transparent;
-}
-QMenu::item:selected {
-    background-color: rgba(255, 176, 90, 55);
-}
-QMenu::item:disabled {
-    color: rgba(246, 241, 232, 150);
-}
-QMenu::separator {
-    height: 1px;
-    background: rgba(255, 255, 255, 28);
-    margin: 5px 10px;
-}
-"""
+log = logging.getLogger("lumen")
 
 WM_NCHITTEST = 0x0084
 HTTRANSPARENT = -1
@@ -904,6 +883,20 @@ class VigilVeil(QWidget):
         painter.end()
 
 
+def _animate_window_in(widget: QWidget) -> None:
+    """Gently fade a frameless overlay in. Instant under offscreen tests."""
+    app = QApplication.instance()
+    if app is None or app.platformName() == "offscreen":
+        return
+    anim = QPropertyAnimation(widget, b"windowOpacity", widget)
+    anim.setDuration(150)
+    anim.setStartValue(0.0)
+    anim.setEndValue(1.0)
+    anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+    anim.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
+    widget._deskcompy_fade = anim
+
+
 class WhisperBox(QWidget):
     """One line of intention. Enter keeps it, Escape lets it go."""
 
@@ -947,6 +940,10 @@ class WhisperBox(QWidget):
         self.raise_()
         self.activateWindow()
         self._edit.setFocus()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        _animate_window_in(self)
 
     def keyPressEvent(self, event) -> None:  # noqa: N802
         if event.key() == Qt.Key.Key_Escape:
@@ -1056,6 +1053,10 @@ class TalkBox(QWidget):
         self.activateWindow()
         self._edit.setFocus()
 
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        _animate_window_in(self)
+
     def keyPressEvent(self, event) -> None:  # noqa: N802
         if event.key() == Qt.Key.Key_Escape:
             self._end_chat()
@@ -1107,23 +1108,7 @@ class CustomizeDialog(QDialog):
         self.setWindowTitle("Customize buddy")
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
         self.setMinimumWidth(360)
-        self.setStyleSheet(
-            "QDialog { background: #161022; }"
-            "QLabel { color: #f6f1e8; font: 10pt 'Segoe UI'; }"
-            "QLabel#hint { color: rgba(246, 241, 232, 150); font: 9pt 'Segoe UI'; }"
-            "QLineEdit, QComboBox {"
-            " background: rgba(255, 255, 255, 0.07); color: #fff6ea;"
-            " border: 1px solid rgba(255, 214, 160, 60); border-radius: 7px;"
-            " padding: 5px 8px; font: 10pt 'Segoe UI';"
-            "}"
-            "QCheckBox { color: #f6f1e8; font: 10pt 'Segoe UI'; padding: 3px; }"
-            "QPushButton {"
-            " background: rgba(255, 176, 90, 40); color: #fff6ea;"
-            " border: 1px solid rgba(255, 214, 160, 80); border-radius: 8px;"
-            " padding: 6px 16px; font: 10pt 'Segoe UI';"
-            "}"
-            "QPushButton:hover { background: rgba(255, 176, 90, 75); }"
-        )
+        self.setStyleSheet(DIALOG_QSS)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 14)
         layout.setSpacing(9)
@@ -1270,21 +1255,7 @@ class WardrobeDialog(QDialog):
         self.setWindowTitle(f"{display_name}'s wardrobe")
         self.setMinimumSize(420, 520)
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
-        self.setStyleSheet(
-            "QDialog { background: #161022; }"
-            "QLabel { color: #f6f1e8; font: 10pt 'Segoe UI'; }"
-            "QLabel#hint { color: rgba(246, 241, 232, 150); font: 9pt 'Segoe UI'; }"
-            "QScrollArea { border: 1px solid rgba(255, 214, 160, 40); border-radius: 9px; }"
-            "QWidget#list { background: transparent; }"
-            "QRadioButton { color: #f6f1e8; font: 10pt 'Segoe UI'; padding: 6px 4px; }"
-            "QRadioButton:disabled { color: rgba(246, 241, 232, 105); }"
-            "QPushButton {"
-            " background: rgba(255, 176, 90, 40); color: #fff6ea;"
-            " border: 1px solid rgba(255, 214, 160, 80); border-radius: 8px;"
-            " padding: 6px 16px; font: 10pt 'Segoe UI';"
-            "}"
-            "QPushButton:hover { background: rgba(255, 176, 90, 75); }"
-        )
+        self.setStyleSheet(DIALOG_QSS)
         earned = rewards.unlocked(minutes, sessions, streak)
         earned_keys = {item.key for item in earned}
 
@@ -1353,22 +1324,7 @@ class FocusLogDialog(QDialog):
         self.setWindowTitle("Focus log")
         self.setMinimumSize(420, 430)
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
-        self.setStyleSheet(
-            "QDialog { background: #161022; }"
-            "QLabel { color: #f6f1e8; font: 10pt 'Segoe UI'; }"
-            "QLabel#hint { color: rgba(246, 241, 232, 155); font: 9pt 'Segoe UI'; }"
-            "QPlainTextEdit {"
-            " background: rgba(255, 255, 255, 0.045); color: #f6f1e8;"
-            " border: 1px solid rgba(255, 214, 160, 40); border-radius: 9px;"
-            " padding: 8px; font: 10pt 'Segoe UI';"
-            "}"
-            "QPushButton {"
-            " background: rgba(255, 176, 90, 40); color: #fff6ea;"
-            " border: 1px solid rgba(255, 214, 160, 80); border-radius: 8px;"
-            " padding: 6px 16px; font: 10pt 'Segoe UI';"
-            "}"
-            "QPushButton:hover { background: rgba(255, 176, 90, 75); }"
-        )
+        self.setStyleSheet(DIALOG_QSS)
         rows = focus_history.week(entries)
         sessions = sum(row["sessions"] for row in rows)
         minutes = sum(row["minutes"] for row in rows)
@@ -1407,30 +1363,6 @@ class FocusLogDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
-
-
-FEATURE_QSS = (
-    "QDialog { background: #161022; }"
-    "QLabel { color: #f6f1e8; font: 10pt 'Segoe UI'; }"
-    "QLabel#hint { color: rgba(246, 241, 232, 150); font: 9pt 'Segoe UI'; }"
-    "QLabel#section { color: #ffc79a; font: 600 9pt 'Segoe UI'; margin-top: 5px; }"
-    "QLabel#status { color: #ffe2bd; font: 9pt 'Segoe UI'; }"
-    "QLabel#title { color: #ffe2bd; font: 600 13pt 'Segoe UI'; }"
-    "QPushButton {"
-    " background: rgba(255, 176, 90, 40); color: #fff6ea;"
-    " border: 1px solid rgba(255, 214, 160, 80); border-radius: 8px;"
-    " padding: 6px 14px; font: 10pt 'Segoe UI';"
-    "}"
-    "QPushButton:hover { background: rgba(255, 176, 90, 75); }"
-    "QPushButton:disabled { color: rgba(246, 241, 232, 90);"
-    " background: rgba(255, 255, 255, 0.03); }"
-    "QCheckBox { color: #f6f1e8; font: 10pt 'Segoe UI'; padding: 3px; }"
-    "QSpinBox {"
-    " background: rgba(255, 255, 255, 0.07); color: #fff6ea;"
-    " border: 1px solid rgba(255, 214, 160, 60); border-radius: 7px;"
-    " padding: 3px 6px; font: 10pt 'Segoe UI';"
-    "}"
-)
 
 
 class FeedbackDialog(QDialog):
@@ -1589,30 +1521,13 @@ class UpdateCheckerDialog(QDialog):
     assumes the highest tag is the latest published release.
     """
 
-    FEATURE_QSS = (
-        "QDialog { background: #161022; }"
-        "QLabel { color: #f6f1e8; font: 10pt 'Segoe UI'; }"
-        "QLabel#hint { color: rgba(246, 241, 232, 150); font: 9pt 'Segoe UI'; }"
-        "QLabel#section { color: #ffc79a; font: 600 9pt 'Segoe UI'; margin-top: 6px; }"
-        "QLabel#status { color: #ffe2bd; font: 9pt 'Segoe UI'; }"
-        "QLabel#title { color: #ffe2bd; font: 600 13pt 'Segoe UI'; }"
-        "QPushButton {"
-        " background: rgba(255, 176, 90, 40); color: #fff6ea;"
-        " border: 1px solid rgba(255, 214, 160, 80); border-radius: 8px;"
-        " padding: 6px 14px; font: 10pt 'Segoe UI';"
-        "}"
-        "QPushButton:hover { background: rgba(255, 176, 90, 75); }"
-        "QPushButton:disabled { color: rgba(246, 241, 232, 90);"
-        " background: rgba(255, 255, 255, 0.03); }"
-    )
-
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Check for updates")
         self.setAttribute(Qt.WidgetAttribute.WA_QuitOnClose, False)
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
         self.setMinimumWidth(480)
-        self.setStyleSheet(self.FEATURE_QSS)
+        self.setStyleSheet(FEATURE_QSS)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 14)

@@ -210,3 +210,134 @@ def tinted_palette(colors: dict[str, tuple[int, int, int]], coat: str) -> dict[s
         key: mix(value, tint if key not in ("text", "vein") else warm, amount * 0.35)
         for key, value in colors.items()
     }
+
+
+# ---------------------------------------------------------------------------
+# Shared UI theme and QSS stylesheets (desktop companion)
+# ---------------------------------------------------------------------------
+
+MENU_QSS = """
+QMenu {
+    background-color: rgba(22, 16, 34, 242);
+    color: #f6f1e8;
+    border: 1px solid rgba(255, 214, 160, 80);
+    border-radius: 10px;
+    padding: 6px;
+}
+QMenu::item {
+    padding: 7px 18px;
+    border-radius: 6px;
+    background: transparent;
+}
+QMenu::item:selected {
+    background-color: rgba(255, 176, 90, 65);
+}
+QMenu::item:focus {
+    outline: 2px solid rgba(255, 180, 94, 180);
+    outline-offset: -2px;
+}
+QMenu::item:disabled {
+    color: rgba(246, 241, 232, 125);
+}
+QMenu::separator {
+    height: 1px;
+    background: rgba(255, 255, 255, 32);
+    margin: 5px 10px;
+}
+"""
+
+DIALOG_QSS = """
+QDialog { background: #161022; }
+QLabel { color: #f6f1e8; font: 10pt 'Segoe UI'; }
+QLabel#hint { color: rgba(246, 241, 232, 180); font: 9pt 'Segoe UI'; }
+QLabel#section { color: #ffc79a; font: 600 9pt 'Segoe UI'; margin-top: 6px; }
+QLabel#status { color: #ffe2bd; font: 9pt 'Segoe UI'; }
+QLabel#title { color: #ffe2bd; font: 600 13pt 'Segoe UI'; }
+QLineEdit, QComboBox, QSpinBox, QPlainTextEdit {
+    background: rgba(255, 255, 255, 0.07); color: #fff6ea;
+    border: 1px solid rgba(255, 214, 160, 60); border-radius: 7px;
+    padding: 6px 8px; font: 10pt 'Segoe UI'; min-height: 28px;
+}
+QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QPlainTextEdit:hover, QListWidget:hover {
+    border-color: rgba(255, 214, 160, 90);
+}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPlainTextEdit:focus {
+    border: 1px solid rgba(255, 180, 94, 150);
+    outline: none;
+}
+QComboBox { padding-right: 24px; }
+QCheckBox { color: #f6f1e8; font: 10pt 'Segoe UI'; padding: 4px 2px; }
+QCheckBox:focus { outline: 2px solid rgba(255, 180, 94, 180); outline-offset: 2px; }
+QRadioButton { color: #f6f1e8; font: 10pt 'Segoe UI'; padding: 6px 4px; }
+QRadioButton:disabled { color: rgba(246, 241, 232, 105); }
+QRadioButton:focus { outline: 2px solid rgba(255, 180, 94, 180); outline-offset: 2px; }
+QScrollArea { border: 1px solid rgba(255, 214, 160, 40); border-radius: 9px; }
+QWidget#list { background: transparent; }
+QPlainTextEdit { padding: 8px; }
+QPushButton {
+    background: rgba(255, 176, 90, 40); color: #fff6ea;
+    border: 1px solid rgba(255, 214, 160, 80); border-radius: 8px;
+    padding: 7px 16px; font: 10pt 'Segoe UI'; min-height: 30px;
+}
+QPushButton:hover { background: rgba(255, 176, 90, 75); border-color: rgba(255, 214, 160, 120); }
+QPushButton:pressed { background: rgba(255, 176, 90, 105); }
+QPushButton:focus { outline: 2px solid rgba(255, 180, 94, 180); outline-offset: 2px; }
+QPushButton:disabled {
+    color: rgba(246, 241, 232, 90);
+    background: rgba(255, 255, 255, 0.03);
+    border-color: rgba(255, 255, 255, 25);
+}
+QDialogButtonBox QPushButton { min-width: 88px; }
+QListWidget {
+    background: rgba(255, 255, 255, 0.07); color: #fff6ea;
+    border: 1px solid rgba(255, 214, 160, 60); border-radius: 7px;
+    padding: 4px; font: 10pt 'Segoe UI';
+}
+QListWidget:focus { border: 1px solid rgba(255, 180, 94, 150); }
+QListWidget::item { padding: 5px 7px; border-radius: 5px; }
+QListWidget::item:selected { background: rgba(255, 176, 90, 55); }
+QListWidget::item:focus { outline: 2px solid rgba(255, 180, 94, 180); }
+"""
+
+FEATURE_QSS = DIALOG_QSS
+
+PANEL_QSS = """
+QDialog { background: #161022; }
+QLabel { color: #f6f1e8; font: 10pt 'Segoe UI'; }
+QLabel#caption { color: rgba(246, 241, 232, 180); font: 9pt 'Segoe UI'; }
+QLabel#status { color: #ffc79a; font: 600 9pt 'Segoe UI'; }
+QLabel#track { color: #fff4e6; font: 600 12pt 'Segoe UI'; }
+QLabel#artist { color: rgba(246, 241, 232, 190); font: 10pt 'Segoe UI'; }
+QLabel#art {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 214, 160, 45);
+    border-radius: 12px; color: rgba(255, 214, 160, 130);
+    font: 44pt 'Segoe UI Symbol';
+}
+QPushButton {
+    background: rgba(255, 176, 90, 40); color: #fff6ea;
+    border: 1px solid rgba(255, 214, 160, 80); border-radius: 9px;
+    padding: 7px 11px; font: 13pt 'Segoe UI Symbol'; min-height: 32px;
+}
+QPushButton:hover { background: rgba(255, 176, 90, 80); }
+QPushButton:focus { outline: 2px solid rgba(255, 180, 94, 180); outline-offset: 2px; }
+QPushButton:disabled {
+    color: rgba(246, 241, 232, 80);
+    background: rgba(255, 255, 255, 0.03);
+    border-color: rgba(255, 255, 255, 25);
+}
+"""
+
+WIDGET_QSS = """
+QLabel { color: #f6f1e8; background: transparent; font: 9pt 'Segoe UI'; }
+QLabel#wtitle { color: #fff4e6; font: 600 10pt 'Segoe UI'; }
+QLabel#wartist { color: rgba(246, 241, 232, 180); font: 8pt 'Segoe UI'; }
+QLabel#wstatus { color: #ffc79a; font: 600 8pt 'Segoe UI'; }
+QPushButton {
+    background: transparent; color: #ffe2bd; border: none;
+    font: 12pt 'Segoe UI Symbol'; padding: 3px 6px; min-height: 24px;
+}
+QPushButton:hover { color: #ffffff; }
+QPushButton:focus { outline: 2px solid rgba(255, 180, 94, 180); outline-offset: 2px; }
+QPushButton:disabled { color: rgba(246, 241, 232, 60); }
+"""

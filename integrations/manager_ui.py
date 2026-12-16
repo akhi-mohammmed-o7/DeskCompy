@@ -23,34 +23,12 @@ from PyQt6.QtWidgets import (
 )
 
 from .base import IntegrationState
+from theme import DIALOG_QSS
 from .environments import (
     ENVIRONMENTS,
     IMPLEMENTED_ENVIRONMENTS,
     environment_label,
 )
-
-DIALOG_QSS = """
-QDialog { background: #161022; }
-QLabel { color: #f6f1e8; font: 10pt 'Segoe UI'; }
-QLabel#hint { color: rgba(246, 241, 232, 150); font: 9pt 'Segoe UI'; }
-QLabel#section { color: #ffc79a; font: 600 9pt 'Segoe UI'; margin-top: 4px; }
-QLabel#status { color: #ffe2bd; font: 9pt 'Segoe UI'; }
-QComboBox, QListWidget {
-    background: rgba(255, 255, 255, 0.07); color: #fff6ea;
-    border: 1px solid rgba(255, 214, 160, 60); border-radius: 7px;
-    padding: 4px 6px; font: 10pt 'Segoe UI';
-}
-QListWidget { padding: 3px; }
-QCheckBox { color: #f6f1e8; font: 10pt 'Segoe UI'; padding: 3px; }
-QPushButton {
-    background: rgba(255, 176, 90, 40); color: #fff6ea;
-    border: 1px solid rgba(255, 214, 160, 80); border-radius: 7px;
-    padding: 4px 10px; font: 10pt 'Segoe UI';
-}
-QPushButton:hover { background: rgba(255, 176, 90, 75); }
-QPushButton:disabled { color: rgba(246, 241, 232, 90);
-                       background: rgba(255, 255, 255, 0.03); }
-"""
 
 DANCE_CHOICES = (
     ("auto", "Automatic (follow playback)"),

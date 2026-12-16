@@ -1,33 +1,33 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DeskCompy — a little companion for your desk</title>
-  <meta name="description" content="Eight hand-drawn desktop buddies that notice your rhythm, keep you company through focus sessions, and never read what you type. Free for Windows 10 and 11.">
-  <meta name="theme-color" content="#0f0c14">
+  <title>DeskCompy — a desk companion that notices your rhythm</title>
+  <meta name="description" content="DeskCompy is a free Windows desktop companion that reacts to typing and clicking cadence, offers focus sessions, media-aware buddies, backups, and local performance readouts.">
   <meta name="color-scheme" content="dark">
-  <link rel="canonical" href="https://akhi-mohammmed-o7.github.io/DeskCompy/">
+  <meta name="theme-color" content="#0f0c14">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <meta property="og:type" content="website">
-  <meta property="og:title" content="DeskCompy — a little companion for your desk">
-  <meta property="og:description" content="Eight hand-drawn desktop buddies that notice your rhythm, keep you company through focus sessions, and never read what you type.">
-  <meta property="og:url" content="https://akhi-mohammmed-o7.github.io/DeskCompy/">
-  <meta property="og:image" content="https://akhi-mohammmed-o7.github.io/DeskCompy/screenshots/buddies.png">
-  <meta name="twitter:card" content="summary_large_image">
   <style>
     :root {
-      color-scheme: dark;
       --bg: #0f0c14;
-      --panel: #171220;
+      --bg-2: #15101d;
+      --panel: rgba(23, 18, 32, 0.82);
+      --panel-solid: #171220;
+      --panel-2: #1d152b;
       --text: #f8f2e8;
-      --muted: #b9b0c6;
-      --quiet: #91899e;
-      --line: rgba(255, 255, 255, 0.09);
+      --muted: #c7bfd4;
+      --quiet: #9a92a8;
+      --line: rgba(255, 255, 255, 0.10);
+      --line-warm: rgba(255, 214, 160, 0.24);
       --accent: #ffb45e;
       --accent-soft: #ffd7a3;
+      --accent-deep: #ff8a3d;
       --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
       --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --mono: "Cascadia Code", "Consolas", "SFMono-Regular", monospace;
+      --radius: 18px;
+      --shadow: 0 24px 60px rgba(0, 0, 0, 0.38);
     }
 
     * { box-sizing: border-box; }
@@ -40,35 +40,119 @@
       background:
         radial-gradient(900px 620px at 12% -8%, rgba(124, 92, 255, 0.20), transparent 62%),
         radial-gradient(780px 520px at 96% -2%, rgba(255, 158, 64, 0.12), transparent 62%),
-        var(--bg);
+        linear-gradient(180deg, var(--bg), var(--bg-2));
       color: var(--text);
       font-family: var(--sans);
       -webkit-font-smoothing: antialiased;
       text-rendering: optimizeLegibility;
+      line-height: 1.6;
+      overflow-x: hidden;
     }
 
-    a { color: inherit; }
+    a { color: inherit; text-decoration: none; }
+
+    .skip-link {
+      position: absolute;
+      left: 12px;
+      top: -48px;
+      padding: 10px 14px;
+      background: var(--accent);
+      color: #241305;
+      border-radius: 999px;
+      font-weight: 700;
+      z-index: 100;
+      transition: top 140ms ease;
+    }
+
+    .skip-link:focus { top: 12px; }
+
+    .ambient {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: -1;
+      overflow: hidden;
+    }
+
+    .orb {
+      position: absolute;
+      border-radius: 999px;
+      filter: blur(12px);
+      opacity: 0.42;
+      animation: drift 18s ease-in-out infinite alternate;
+    }
+
+    .orb.one {
+      width: 34rem;
+      height: 34rem;
+      left: -10rem;
+      top: -12rem;
+      background: radial-gradient(circle at 30% 30%, rgba(124, 92, 255, 0.34), transparent 68%);
+    }
+
+    .orb.two {
+      width: 28rem;
+      height: 28rem;
+      right: -8rem;
+      top: -6rem;
+      background: radial-gradient(circle at 60% 40%, rgba(255, 158, 64, 0.22), transparent 70%);
+      animation-duration: 22s;
+    }
+
+    @keyframes drift {
+      from { transform: translate3d(0, 0, 0) scale(1); }
+      to { transform: translate3d(2rem, 1.5rem, 0) scale(1.08); }
+    }
 
     .top {
-      width: min(1120px, 100%);
+      width: min(1180px, calc(100% - 32px));
       margin: 0 auto;
-      padding: 24px 28px;
+      padding: 20px 0;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
+      gap: 18px;
+      flex-wrap: wrap;
     }
 
     .brand {
       display: inline-flex;
       align-items: center;
       gap: 10px;
-      text-decoration: none;
-      font-weight: 650;
-      letter-spacing: -0.015em;
+      font-weight: 700;
+      letter-spacing: -0.02em;
     }
 
-    .brand img { width: 30px; height: 30px; display: block; }
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, rgba(255, 180, 94, 0.22), rgba(124, 92, 255, 0.18));
+      border: 1px solid var(--line-warm);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    .brand-mark svg { width: 20px; height: 20px; }
+
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    nav a {
+      padding: 8px 12px;
+      border-radius: 999px;
+      color: var(--muted);
+      font-size: 0.92rem;
+      transition: background 140ms ease, color 140ms ease, transform 140ms ease;
+    }
+
+    nav a:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); transform: translateY(-1px); }
+    nav a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 
     .platform {
       padding: 7px 12px;
@@ -78,64 +162,69 @@
       font-size: 0.76rem;
       letter-spacing: 0.02em;
       white-space: nowrap;
+      background: rgba(255, 255, 255, 0.03);
     }
 
     main {
-      width: min(1120px, 100%);
+      width: min(1180px, calc(100% - 32px));
       margin: 0 auto;
-      padding: 16px 28px 72px;
+      padding: 8px 0 76px;
     }
 
     .hero {
-      max-width: 850px;
-      margin: 42px auto 0;
+      max-width: 900px;
+      margin: 34px auto 0;
       text-align: center;
     }
 
     .eyebrow {
       margin: 0;
       color: var(--accent);
-      font-size: 0.72rem;
-      font-weight: 650;
+      font-size: 0.74rem;
+      font-weight: 700;
       letter-spacing: 0.18em;
       text-transform: uppercase;
     }
 
     h1 {
-      margin: 18px 0 22px;
+      margin: 16px 0 20px;
       font-family: var(--serif);
-      font-size: clamp(2.7rem, 7.4vw, 5.5rem);
+      font-size: clamp(2.7rem, 7.4vw, 5.6rem);
       font-weight: 500;
-      line-height: 0.98;
+      line-height: 0.96;
       letter-spacing: -0.035em;
     }
 
-    h1 em {
-      color: var(--accent);
-      font-style: italic;
-    }
+    h1 em { color: var(--accent); font-style: italic; }
 
     .lede {
-      max-width: 61ch;
+      max-width: 64ch;
       margin: 0 auto;
       color: var(--muted);
-      font-size: clamp(1rem, 1.6vw, 1.13rem);
-      line-height: 1.68;
+      font-size: clamp(1rem, 1.5vw, 1.16rem);
+      line-height: 1.7;
     }
 
     .cta {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 13px;
-      margin-top: 34px;
+      gap: 12px;
+      margin-top: 32px;
+    }
+
+    .button-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
     }
 
     .download {
       display: inline-flex;
       align-items: center;
       gap: 11px;
-      padding: 16px 27px;
+      padding: 16px 28px;
       border-radius: 999px;
       background: linear-gradient(180deg, #ffc97f, #ff9c3d);
       color: #241305;
@@ -143,264 +232,671 @@
       font-weight: 700;
       letter-spacing: -0.01em;
       text-decoration: none;
-      box-shadow:
-        0 16px 36px rgba(255, 150, 51, 0.22),
-        inset 0 1px 0 rgba(255, 255, 255, 0.55);
+      box-shadow: 0 16px 36px rgba(255, 150, 51, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.55);
       transition: transform 160ms ease, filter 160ms ease, box-shadow 160ms ease;
     }
 
     .download:hover {
       transform: translateY(-2px);
       filter: brightness(1.04);
-      box-shadow:
-        0 20px 44px rgba(255, 150, 51, 0.30),
-        inset 0 1px 0 rgba(255, 255, 255, 0.55);
+      box-shadow: 0 20px 44px rgba(255, 150, 51, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.55);
     }
 
-    .download:focus-visible {
-      outline: 3px solid #ffffff;
-      outline-offset: 4px;
+    .download:focus-visible { outline: 3px solid #ffffff; outline-offset: 4px; }
+
+    .download svg { width: 19px; height: 19px; flex: none; }
+
+    .secondary-link {
+      display: inline-flex;
+      align-items: center;
+      padding: 12px 18px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      color: var(--muted);
+      font-size: 0.95rem;
+      background: rgba(255, 255, 255, 0.03);
+      transition: border-color 140ms ease, color 140ms ease, background 140ms ease, transform 140ms ease;
     }
 
-    .download svg {
-      width: 19px;
-      height: 19px;
-      flex: none;
-    }
+    .secondary-link:hover { color: var(--text); border-color: rgba(255, 214, 160, 0.45); background: rgba(255, 255, 255, 0.06); transform: translateY(-1px); }
+    .secondary-link:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 
-    .meta {
-      margin: 0;
-      color: var(--quiet);
-      font-size: 0.85rem;
-    }
+    .meta { margin: 0; color: var(--quiet); font-size: 0.86rem; }
 
     .warning {
-      max-width: 56ch;
+      max-width: 64ch;
       margin: 22px auto 0;
-      color: #968da4;
-      font-size: 0.79rem;
-      line-height: 1.62;
+      padding: 14px 16px;
+      border: 1px solid rgba(255, 180, 94, 0.28);
+      border-radius: 14px;
+      background: rgba(255, 180, 94, 0.08);
+      color: #d8cfbe;
+      font-size: 0.9rem;
     }
 
-    .shot {
-      max-width: 1000px;
-      margin: 54px auto 0;
-      padding: 12px;
+    .hero-shot {
+      margin: 42px auto 0;
+      width: min(920px, 100%);
       border: 1px solid var(--line);
       border-radius: 24px;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.015));
-      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.35);
+      overflow: hidden;
+      box-shadow: var(--shadow);
+      background: var(--panel-solid);
+      transform: perspective(1200px) rotateX(1deg);
     }
 
-    .shot img {
-      display: block;
-      width: 100%;
-      height: auto;
-      border-radius: 15px;
-    }
+    .hero-shot img { display: block; width: 100%; height: auto; }
 
-    .shot figcaption {
-      padding: 13px 4px 3px;
+    .hero-shot figcaption {
+      padding: 12px 16px;
       color: var(--quiet);
-      font-size: 0.78rem;
-      text-align: center;
+      font-size: 0.84rem;
+      border-top: 1px solid var(--line);
     }
 
-    .features {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 16px;
-      max-width: 1000px;
-      margin: 56px auto 0;
-    }
-
-    .features article {
-      padding: 24px;
+    .release-card {
+      margin: 48px auto 0;
+      width: min(980px, 100%);
       border: 1px solid var(--line);
-      border-radius: 18px;
-      background: rgba(255, 255, 255, 0.025);
+      border-radius: var(--radius);
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.018));
+      padding: 24px;
+      box-shadow: var(--shadow);
     }
 
-    .features h2 {
-      margin: 0 0 8px;
-      font-size: 1.02rem;
-      letter-spacing: -0.01em;
+    .release-card h2 {
+      margin: 0 0 14px;
+      font-size: 1.12rem;
+      color: var(--accent-soft);
     }
 
-    .features p {
-      margin: 0;
+    .release-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .release-item {
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 14px;
+      background: rgba(0, 0, 0, 0.18);
+    }
+
+    .release-item strong { display: block; font-size: 0.95rem; margin-bottom: 4px; }
+    .release-item span { color: var(--muted); font-size: 0.84rem; }
+
+    .release-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    .release-links a {
+      padding: 9px 13px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
       color: var(--muted);
+      font-size: 0.88rem;
+      background: rgba(255, 255, 255, 0.03);
+      transition: border-color 140ms ease, color 140ms ease, background 140ms ease, transform 140ms ease;
+    }
+
+    .release-links a:hover { color: var(--text); border-color: rgba(255, 214, 160, 0.45); background: rgba(255, 255, 255, 0.06); transform: translateY(-1px); }
+    .release-links a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+    .section-title {
+      margin: 76px 0 18px;
+      font-family: var(--serif);
+      font-size: clamp(1.9rem, 4.2vw, 2.9rem);
+      font-weight: 500;
+      letter-spacing: -0.025em;
+    }
+
+    .section-copy {
+      max-width: 72ch;
+      color: var(--muted);
+      margin: 0 0 28px;
+    }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 0 0 18px;
+      padding: 6px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.03);
+      width: fit-content;
+    }
+
+    .tab {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      padding: 10px 16px;
+      border-radius: 999px;
+      font: inherit;
       font-size: 0.92rem;
-      line-height: 1.62;
+      cursor: pointer;
+      transition: background 160ms ease, color 160ms ease, transform 160ms ease;
+    }
+
+    .tab:hover { color: var(--text); transform: translateY(-1px); }
+    .tab[aria-selected="true"] {
+      background: linear-gradient(180deg, rgba(255, 180, 94, 0.22), rgba(255, 150, 64, 0.12));
+      color: var(--text);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    .tab:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+    .tab-panel {
+      display: none;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 24px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.015));
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.20);
+    }
+
+    .tab-panel[aria-hidden="false"] { display: grid; }
+
+    .tab-panel {
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+      gap: 24px;
+      align-items: center;
+    }
+
+    .tab-panel h3 {
+      margin: 0 0 10px;
+      font-size: 1.18rem;
+      color: var(--accent-soft);
+    }
+
+    .tab-panel p { margin: 0 0 14px; color: var(--muted); }
+
+    .tab-panel ul {
+      margin: 0;
+      padding-left: 1.15rem;
+      color: var(--muted);
+    }
+
+    .tab-panel li { margin: 6px 0; }
+
+    .tab-shot {
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      overflow: hidden;
+      background: var(--panel-solid);
+    }
+
+    .tab-shot img { display: block; width: 100%; height: auto; }
+    .tab-shot figcaption { padding: 10px 12px; color: var(--quiet); font-size: 0.82rem; }
+
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin-top: 24px;
+    }
+
+    .feature {
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 22px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.015));
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.18);
+      transition: transform 160ms ease, border-color 160ms ease;
+    }
+
+    .feature:hover { transform: translateY(-3px); border-color: rgba(255, 214, 160, 0.30); }
+    .feature h3 { margin: 0 0 8px; font-size: 1.05rem; color: var(--accent-soft); }
+    .feature p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+
+    .steps {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+      margin-top: 24px;
+    }
+
+    .step {
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 20px;
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .step strong { display: block; margin-bottom: 6px; color: var(--accent-soft); }
+    .step p { margin: 0; color: var(--muted); font-size: 0.92rem; }
+
+    .snippet {
+      margin-top: 18px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: rgba(0, 0, 0, 0.22);
+      overflow: hidden;
+    }
+
+    .snippet-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--line);
+      color: var(--quiet);
+      font-size: 0.84rem;
+    }
+
+    .copy-button {
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font: inherit;
+      font-size: 0.84rem;
+      cursor: pointer;
+      transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+    }
+
+    .copy-button:hover { color: var(--text); border-color: rgba(255, 214, 160, 0.45); background: rgba(255, 255, 255, 0.08); }
+    .copy-button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+    .snippet pre {
+      margin: 0;
+      padding: 14px;
+      color: var(--accent-soft);
+      font-family: var(--mono);
+      font-size: 0.86rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .reveal {
+      opacity: 0;
+      transform: translateY(18px);
+      transition: opacity 420ms ease, transform 420ms ease;
+    }
+
+    .reveal.is-visible {
+      opacity: 1;
+      transform: none;
     }
 
     footer {
-      margin-top: 76px;
-      padding: 26px 28px 40px;
+      width: min(1180px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 34px 0 48px;
       border-top: 1px solid var(--line);
       color: var(--quiet);
-      font-size: 0.84rem;
-      line-height: 1.8;
-      text-align: center;
+      font-size: 0.86rem;
     }
 
-    footer p { margin: 0; }
-
-    footer a {
-      color: var(--muted);
-      text-underline-offset: 3px;
-      text-decoration-color: rgba(255, 180, 94, 0.45);
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 14px;
+      margin-bottom: 12px;
     }
 
-    footer a:hover { color: var(--accent); }
+    .footer-links a:hover { color: var(--text); }
+    .footer-links a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 
-    .footnote {
-      margin-top: 7px !important;
-      color: #7f778b;
-      font-size: 0.76rem;
+    @media (max-width: 900px) {
+      .release-grid, .feature-grid, .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .tab-panel { grid-template-columns: 1fr; }
     }
 
-    @media (max-width: 760px) {
-      .top { padding: 18px 20px; }
-      main { padding: 8px 20px 56px; }
-      .hero { margin-top: 26px; }
-      .features { grid-template-columns: 1fr; margin-top: 42px; }
-      .shot { margin-top: 40px; padding: 8px; border-radius: 18px; }
-      .shot img { border-radius: 12px; }
-      footer { margin-top: 58px; padding-inline: 20px; }
+    @media (max-width: 620px) {
+      .top { padding: 16px 0; }
+      .hero { margin-top: 24px; }
+      .release-grid, .feature-grid, .steps { grid-template-columns: 1fr; }
+      .button-row { flex-direction: column; width: 100%; }
+      .download, .secondary-link { width: 100%; justify-content: center; }
+      .tabs { width: 100%; border-radius: 18px; }
+      .tab { flex: 1 1 100%; }
     }
 
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
-      * { transition: none !important; }
-      .download:hover { transform: none; }
+      .orb, .reveal, .reveal.is-visible { animation: none; transition: none; transform: none; opacity: 1; }
+      .hero-shot { transform: none; }
     }
   </style>
 </head>
 <body>
+  <div class="ambient" aria-hidden="true">
+    <div class="orb one"></div>
+    <div class="orb two"></div>
+  </div>
+
+  <a class="skip-link" href="#main">Skip to content</a>
+
   <header class="top">
-    <a class="brand" href="./" aria-label="DeskCompy home">
-      <img src="favicon.svg" alt="" width="30" height="30">
+    <a class="brand" href="#top">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v12"></path>
+          <path d="m7 10 5 5 5-5"></path>
+          <path d="M4 21h16"></path>
+        </svg>
+      </span>
       <span>DeskCompy</span>
     </a>
-    <span class="platform">Windows 10 / 11</span>
+    <nav aria-label="Primary">
+      <a href="#features">Features</a>
+      <a href="#modes">Modes</a>
+      <a href="#release">Release</a>
+      <a href="#setup">Setup</a>
+      <a href="https://github.com/akhi-mohammmed-o7/DeskCompy">GitHub</a>
+    </nav>
+    <span class="platform">Windows 10/11 · 64-bit</span>
   </header>
 
-  <main>
-    <section class="hero" aria-labelledby="hero-title">
-      <p class="eyebrow">A small companion for your desktop</p>
-      <h1 id="hero-title">Your desk,<br><em>a little less alone.</em></h1>
-      <p class="lede">
-        Eight hand-drawn buddies that notice your rhythm, sit with you through
-        focus sessions, and never read a word you type. Local-only, no account,
-        and free.
+  <main id="main">
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <p class="eyebrow reveal">Free desktop companion for Windows</p>
+      <h1 id="hero-title" class="reveal">A desk lantern that notices your <em>rhythm</em>.</h1>
+      <p class="lede reveal">
+        DeskCompy reacts to typing and clicking cadence only. It never reads keys,
+        window titles, or screens. It offers focus sessions, media-aware buddies,
+        backups, and optional local performance readouts. No account, no telemetry.
       </p>
 
-      <div class="cta">
-        <a class="download"
-           href="https://github.com/akhi-mohammmed-o7/DeskCompy/releases/latest/download/DeskCompy-Setup.exe">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-            <path d="M12 3v12"></path>
-            <path d="m7 10 5 5 5-5"></path>
-            <path d="M4 21h16"></path>
-          </svg>
-          Download for Windows
-        </a>
+      <div class="cta reveal">
+        <div class="button-row">
+          <a class="download" href="https://github.com/akhi-mohammmed-o7/DeskCompy/releases/latest/download/DeskCompy-Setup.exe">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <path d="M12 3v12"></path>
+              <path d="m7 10 5 5 5-5"></path>
+              <path d="M4 21h16"></path>
+            </svg>
+            Download for Windows
+          </a>
+          <a class="secondary-link" href="https://github.com/akhi-mohammmed-o7/DeskCompy/releases/latest/download/DeskCompy-Portable.zip">Portable ZIP</a>
+          <a class="secondary-link" href="https://github.com/akhi-mohammmed-o7/DeskCompy/releases">All releases</a>
+        </div>
         <p class="meta">Free · about 28 MB · No Python required · Latest public release: 1.6.2</p>
       </div>
 
-      <p class="warning">
-        This build is <strong>not code-signed yet</strong>; code signing is being
-        investigated and no certificate exists today. Windows may show
-        “Windows protected your PC” on first launch — choose
+      <p class="warning reveal">
+        DeskCompy 1.6.2 is the latest public release. Builds are unsigned:
+        Windows may show "Windows protected your PC" on first launch. Choose
         <strong>More info → Run anyway</strong> only if you downloaded from the
-        official Releases page. Signing establishes a publisher, but SmartScreen
-        reputation can take time to build and Smart App Control is separate.
-        Never disable Windows security.
-      </p>
-      <p class="warning">
-        DeskCompy 1.6.2 is now published and is the latest release. It is
-        unsigned; see the release page for SHA-256 checksums. The Music, Backup
-        &amp; Restore, and performance readout cards below describe 1.6.2.
+        official Releases page. Never disable Windows security.
       </p>
     </section>
 
-    <figure class="shot">
-      <img src="screenshots/buddies.png" width="784" height="320"
-           alt="Eight DeskCompy buddies: a lantern moth, loaf cat, pocket frog, desk ghost, axolotl, dog, bunny, and owl.">
+    <figure class="hero-shot reveal">
+      <img src="screenshots/buddies.png" width="784" height="320" alt="Eight DeskCompy buddies: a lantern moth, loaf cat, pocket frog, desk ghost, axolotl, dog, bunny, and owl.">
       <figcaption>Lumen, Mochi, Pip, Wisp, Nori, Rex, Pipkin, and Hoot.</figcaption>
     </figure>
 
-    <section class="features" aria-label="What DeskCompy does">
-      <article>
-        <h2>Notices your rhythm</h2>
-        <p>
-          Activity comes from typing and clicking cadence only — never which
-          keys, window titles, or screens. Your buddy reacts without watching.
-        </p>
-      </article>
-      <article>
-        <h2>Focus that leaves a trace</h2>
-        <p>
-          A 5–60 minute timer, a quiet desk veil, daily streaks, and a wardrobe
-          of little rewards for the sessions you finish.
-        </p>
-      </article>
-      <article>
-        <h2>Make it yours</h2>
-        <p>
-          Eight buddies, coat tints, glass palettes, nicknames, a line of
-          intention, ambient chatter, and room for your own art.
-        </p>
-      </article>
-      <article>
-        <h2>Music, with your buddy (in 1.6.2)</h2>
-        <p>
-          Connects to the media player Windows already exposes through GSMTC.
-          Shows what is playing, respects only the controls your player allows,
-          offers a floating player, and lets the buddy sway — while focus still
-          wins.
-        </p>
-      </article>
-      <article>
-        <h2>Backup &amp; Restore (in 1.6.2)</h2>
-        <p>
-          Export your focus log, streaks, wardrobe progress, preferences and
-          custom buddies into one portable <code>.deskcompy-backup</code> file.
-          Restore previews what is inside, saves a safety backup first, and
-          rolls back if anything fails. Optional daily local backups. Nothing
-          is uploaded.
-        </p>
-      </article>
-      <article>
-        <h2>Small performance readouts (in 1.6.2)</h2>
-        <p>
-          Pick up to two of CPU, GPU, RAM, VRAM, CPU temperature or GPU
-          temperature to show on the plate. Readings stay on your PC, refresh
-          every 1.5 seconds only while selected, and show n/a when a sensor is
-          unavailable.
-        </p>
-      </article>
+    <section class="release-card reveal" id="release" aria-labelledby="release-title">
+      <h2 id="release-title">Release information</h2>
+      <div class="release-grid">
+        <div class="release-item">
+          <strong>Latest release</strong>
+          <span>v1.6.2</span>
+        </div>
+        <div class="release-item">
+          <strong>Platform</strong>
+          <span>Windows 10/11, 64-bit</span>
+        </div>
+        <div class="release-item">
+          <strong>Formats</strong>
+          <span>Installer and Portable ZIP</span>
+        </div>
+        <div class="release-item">
+          <strong>Signing</strong>
+          <span>Unsigned build</span>
+        </div>
+      </div>
+      <div class="release-links">
+        <a href="https://github.com/akhi-mohammmed-o7/DeskCompy/releases/latest/download/DeskCompy-Setup.exe">Installer</a>
+        <a href="https://github.com/akhi-mohammmed-o7/DeskCompy/releases/latest/download/DeskCompy-Portable.zip">Portable ZIP</a>
+        <a href="https://github.com/akhi-mohammmed-o7/DeskCompy/releases/latest/download/SHA256SUMS.txt">SHA-256 checksums</a>
+        <a href="https://github.com/akhi-mohammmed-o7/DeskCompy/releases/tag/v1.6.1">Previous release 1.6.1</a>
+      </div>
     </section>
+
+    <h2 class="section-title reveal" id="modes">DeskCompy modes</h2>
+    <p class="section-copy reveal">Switch between the main ways DeskCompy helps during the day.</p>
+
+    <div class="tabs reveal" role="tablist" aria-label="DeskCompy modes">
+      <button class="tab" role="tab" id="tab-companion" aria-selected="true" aria-controls="panel-companion" tabindex="0">Companion &amp; Wardrobe</button>
+      <button class="tab" role="tab" id="tab-focus" aria-selected="false" aria-controls="panel-focus" tabindex="-1">Focus &amp; Reminders</button>
+      <button class="tab" role="tab" id="tab-music" aria-selected="false" aria-controls="panel-music" tabindex="-1">GSMTC Music &amp; Metrics</button>
+      <button class="tab" role="tab" id="tab-safety" aria-selected="false" aria-controls="panel-safety" tabindex="-1">Backup &amp; Safety</button>
+    </div>
+
+    <section class="tab-panel reveal" id="panel-companion" role="tabpanel" aria-labelledby="tab-companion" aria-hidden="false">
+      <div>
+        <h3>Companion &amp; Wardrobe</h3>
+        <p>Eight built-in buddies with coat tints, glass palettes, nicknames, intention lines, and ambient chatter.</p>
+        <ul>
+          <li>Custom art and custom buddies are supported.</li>
+          <li>Wardrobe rewards unlock as focus minutes, sessions, and streaks grow.</li>
+          <li>Nothing is uploaded or shared.</li>
+        </ul>
+      </div>
+      <figure class="tab-shot">
+        <img src="screenshots/palettes.png" width="784" height="320" alt="DeskCompy glass and coat palettes.">
+        <figcaption>Glass and coat palettes.</figcaption>
+      </figure>
+    </section>
+
+    <section class="tab-panel reveal" id="panel-focus" role="tabpanel" aria-labelledby="tab-focus" aria-hidden="true">
+      <div>
+        <h3>Focus &amp; Reminders</h3>
+        <p>A quiet desk veil, a 5-60 minute timer, daily streaks, and small rewards for finished sessions.</p>
+        <ul>
+          <li>Water, eye, and break reminders stay local.</li>
+          <li>Focus log tracks sessions and minutes.</li>
+          <li>Reminder sounds can be muted.</li>
+        </ul>
+      </div>
+      <figure class="tab-shot">
+        <img src="screenshots/focus.png" width="784" height="320" alt="DeskCompy focus veil and timer.">
+        <figcaption>Focus sessions and streaks.</figcaption>
+      </figure>
+    </section>
+
+    <section class="tab-panel reveal" id="panel-music" role="tabpanel" aria-labelledby="tab-music" aria-hidden="true">
+      <div>
+        <h3>GSMTC Music &amp; Metrics</h3>
+        <p>Connects to the media player Windows exposes through GSMTC. Shows what is playing and respects only controls the player allows.</p>
+        <ul>
+          <li>Spotify and browser playback are supported when Windows exposes them.</li>
+          <li>Up to two local system metrics can be selected for the front UI.</li>
+          <li>CPU, GPU, RAM, VRAM, and temperature readouts stay local and show n/a when unavailable.</li>
+        </ul>
+      </div>
+      <figure class="tab-shot">
+        <img src="screenshots/buddies.png" width="784" height="320" alt="DeskCompy buddies.">
+        <figcaption>Media-aware buddies.</figcaption>
+      </figure>
+    </section>
+
+    <section class="tab-panel reveal" id="panel-safety" role="tabpanel" aria-labelledby="tab-safety" aria-hidden="true">
+      <div>
+        <h3>Backup &amp; Safety</h3>
+        <p>Export focus data, streaks, wardrobe, preferences, and custom buddies. Restore previews contents and saves a safety backup first.</p>
+        <ul>
+          <li>One portable backup file.</li>
+          <li>Restore previews before applying.</li>
+          <li>No account and no telemetry.</li>
+        </ul>
+      </div>
+      <figure class="tab-shot">
+        <img src="screenshots/buddies.png" width="784" height="320" alt="DeskCompy buddies.">
+        <figcaption>Local data and safety.</figcaption>
+      </figure>
+    </section>
+
+    <h2 class="section-title reveal" id="features">Features</h2>
+    <p class="section-copy reveal">Small companions, local data, and optional readouts. Nothing is uploaded.</p>
+    <div class="feature-grid">
+      <article class="feature reveal">
+        <h3>Notices your rhythm</h3>
+        <p>Activity comes from typing and clicking cadence only. The buddy reacts without watching keys, titles, or screens.</p>
+      </article>
+      <article class="feature reveal">
+        <h3>Focus that leaves a trace</h3>
+        <p>A 5-60 minute timer, a quiet desk veil, daily streaks, and small rewards for finished sessions.</p>
+      </article>
+      <article class="feature reveal">
+        <h3>Make it yours</h3>
+        <p>Eight buddies, coat tints, glass palettes, nicknames, intention lines, ambient chatter, and custom art.</p>
+      </article>
+      <article class="feature reveal">
+        <h3>Music, with your buddy</h3>
+        <p>Connects to the media player Windows exposes through GSMTC. Shows what is playing and respects only controls the player allows.</p>
+      </article>
+      <article class="feature reveal">
+        <h3>Backup &amp; Restore</h3>
+        <p>Export focus data, streaks, wardrobe, preferences, and custom buddies. Restore previews contents and saves a safety backup first.</p>
+      </article>
+      <article class="feature reveal">
+        <h3>Small performance readouts</h3>
+        <p>Choose up to two of CPU, GPU, RAM, VRAM, CPU temperature, or GPU temperature. Readings stay local and show n/a when unavailable.</p>
+      </article>
+    </div>
+
+    <h2 class="section-title reveal" id="setup">Setup and verification</h2>
+    <p class="section-copy reveal">Install, run, and check the download before trusting it.</p>
+    <div class="steps">
+      <div class="step reveal">
+        <strong>1. Download</strong>
+        <p>Run the installer or unzip the portable archive. The download button serves the latest published release.</p>
+      </div>
+      <div class="step reveal">
+        <strong>2. First launch</strong>
+        <p>Windows may warn because the build is unsigned. Use More info and Run anyway only from the official Releases page.</p>
+      </div>
+      <div class="step reveal">
+        <strong>3. Verify</strong>
+        <p>Compare the file hash with SHA256SUMS.txt using PowerShell.</p>
+      </div>
+    </div>
+
+    <div class="snippet reveal">
+      <div class="snippet-head">
+        <span>PowerShell verification command</span>
+        <button class="copy-button" type="button" data-copy="Get-FileHash .\DeskCompy-Setup.exe -Algorithm SHA256" aria-label="Copy verification command">Copy</button>
+      </div>
+      <pre>Get-FileHash .\DeskCompy-Setup.exe -Algorithm SHA256</pre>
+    </div>
+
+    <p class="warning reveal">
+      Unsigned build: code signing is under investigation and no certificate exists today. SmartScreen reputation can take time to build, and Smart App Control is separate. Never disable Windows security.
+    </p>
   </main>
 
   <footer>
-    <p>
-      Open source under the MIT license.
+    <div class="footer-links">
       <a href="https://github.com/akhi-mohammmed-o7/DeskCompy">Source</a>
-      <span aria-hidden="true">·</span>
       <a href="https://github.com/akhi-mohammmed-o7/DeskCompy/releases">All releases</a>
-      <span aria-hidden="true">·</span>
+      <a href="https://github.com/akhi-mohammmed-o7/DeskCompy/releases/tag/v1.6.1">Release 1.6.1</a>
       <a href="https://github.com/akhi-mohammmed-o7/DeskCompy/releases/latest/download/DeskCompy-Portable.zip">Portable ZIP</a>
-      <span aria-hidden="true">·</span>
       <a href="https://github.com/akhi-mohammmed-o7/DeskCompy/releases/latest/download/SHA256SUMS.txt">SHA-256 checksums</a>
-      <span aria-hidden="true">·</span>
       <a href="https://github.com/akhi-mohammmed-o7/DeskCompy/issues/new/choose">Feedback &amp; Support</a>
-      <span aria-hidden="true">·</span>
       <a href="https://github.com/akhi-mohammmed-o7/DeskCompy/discussions">Discussions</a>
-    </p>
-    <p class="footnote">Made for Windows 10 and 11 (64-bit). No account, no telemetry. Unsigned build; code signing is under investigation.</p>
+    </div>
+    <p>Made for Windows 10 and 11 (64-bit). No account, no telemetry. Open source under the MIT license.</p>
   </footer>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+      const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
+
+      function selectTab(tab) {
+        tabs.forEach(function (item) {
+          const selected = item === tab;
+          item.setAttribute("aria-selected", selected ? "true" : "false");
+          item.tabIndex = selected ? 0 : -1;
+        });
+
+        panels.forEach(function (panel) {
+          panel.setAttribute("aria-hidden", panel.id !== tab.getAttribute("aria-controls") ? "true" : "false");
+        });
+      }
+
+      tabs.forEach(function (tab, index) {
+        tab.addEventListener("click", function () {
+          selectTab(tab);
+        });
+
+        tab.addEventListener("keydown", function (event) {
+          let nextIndex = index;
+          if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+            nextIndex = (index + 1) % tabs.length;
+          } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+            nextIndex = (index - 1 + tabs.length) % tabs.length;
+          } else if (event.key === "Home") {
+            nextIndex = 0;
+          } else if (event.key === "End") {
+            nextIndex = tabs.length - 1;
+          } else {
+            return;
+          }
+
+          event.preventDefault();
+          tabs[nextIndex].focus();
+          selectTab(tabs[nextIndex]);
+        });
+      });
+
+      document.querySelectorAll("[data-copy]").forEach(function (button) {
+        button.addEventListener("click", async function () {
+          const value = button.getAttribute("data-copy") || "";
+          try {
+            await navigator.clipboard.writeText(value);
+            const original = button.textContent;
+            button.textContent = "Copied";
+            window.setTimeout(function () {
+              button.textContent = original;
+            }, 1200);
+          } catch (error) {
+            button.textContent = "Copy failed";
+          }
+        });
+      });
+
+      const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const revealItems = document.querySelectorAll(".reveal");
+
+      if (prefersReducedMotion) {
+        revealItems.forEach(function (item) {
+          item.classList.add("is-visible");
+        });
+      } else if ("IntersectionObserver" in window) {
+        const observer = new IntersectionObserver(function (entries) {
+          entries.forEach(function (entry) {
+            if (entry.isIntersecting) {
+              entry.target.classList.add("is-visible");
+              observer.unobserve(entry.target);
+            }
+          });
+        }, { threshold: 0.14 });
+
+        revealItems.forEach(function (item) {
+          observer.observe(item);
+        });
+      } else {
+        revealItems.forEach(function (item) {
+          item.classList.add("is-visible");
+        });
+      }
+    })();
+  </script>
 </body>
 </html>

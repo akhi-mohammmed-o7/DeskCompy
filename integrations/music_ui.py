@@ -10,7 +10,17 @@ from __future__ import annotations
 
 from collections import OrderedDict
 
-from PyQt6.QtCore import QBuffer, QByteArray, QIODevice, QPoint, QRectF, Qt
+from PyQt6.QtCore import (
+    QAbstractAnimation,
+    QBuffer,
+    QByteArray,
+    QEasingCurve,
+    QIODevice,
+    QPoint,
+    QPropertyAnimation,
+    QRectF,
+    Qt,
+)
 from PyQt6.QtGui import QColor, QImageReader, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
@@ -23,46 +33,11 @@ from PyQt6.QtWidgets import (
 )
 
 from .base import MediaSnapshot, PlaybackStatus
+from theme import PANEL_QSS, WIDGET_QSS
 
 MAX_ARTWORK_BYTES = 4 * 1024 * 1024
 MAX_ARTWORK_DIMENSION = 1024
 ARTWORK_CACHE_ENTRIES = 8
-
-PANEL_QSS = """
-QDialog { background: #161022; }
-QLabel { color: #f6f1e8; font: 10pt 'Segoe UI'; }
-QLabel#caption { color: rgba(246, 241, 232, 150); font: 9pt 'Segoe UI'; }
-QLabel#status { color: #ffc79a; font: 600 9pt 'Segoe UI'; }
-QLabel#track { color: #fff4e6; font: 600 12pt 'Segoe UI'; }
-QLabel#artist { color: rgba(246, 241, 232, 190); font: 10pt 'Segoe UI'; }
-QLabel#art { background: rgba(255, 255, 255, 0.05);
-             border: 1px solid rgba(255, 214, 160, 45);
-             border-radius: 12px; color: rgba(255, 214, 160, 120);
-             font: 44pt 'Segoe UI Symbol'; }
-QPushButton {
-    background: rgba(255, 176, 90, 40); color: #fff6ea;
-    border: 1px solid rgba(255, 214, 160, 80); border-radius: 9px;
-    padding: 6px 10px; font: 13pt 'Segoe UI Symbol';
-}
-QPushButton:hover { background: rgba(255, 176, 90, 80); }
-QPushButton:disabled { color: rgba(246, 241, 232, 80);
-                       background: rgba(255, 255, 255, 0.03);
-                       border-color: rgba(255, 255, 255, 25); }
-"""
-
-WIDGET_QSS = """
-QLabel { color: #f6f1e8; background: transparent; font: 9pt 'Segoe UI'; }
-QLabel#wtitle { color: #fff4e6; font: 600 10pt 'Segoe UI'; }
-QLabel#wartist { color: rgba(246, 241, 232, 170); font: 8pt 'Segoe UI'; }
-QLabel#wstatus { color: #ffc79a; font: 600 8pt 'Segoe UI'; }
-QPushButton {
-    background: transparent; color: #ffe2bd; border: none;
-    font: 12pt 'Segoe UI Symbol'; padding: 2px 5px;
-}
-QPushButton:hover { color: #ffffff; }
-QPushButton:disabled { color: rgba(246, 241, 232, 55); }
-"""
-
 
 def _decode_artwork(data: bytes | None, size: int) -> QPixmap | None:
     """Decode bounded artwork bytes; nothing is written to disk."""
@@ -160,6 +135,20 @@ def _capabilities(snapshot: MediaSnapshot | None) -> dict[str, bool]:
         "previous": caps.previous,
         "next": caps.next,
     }
+
+
+def _animate_window_in(widget) -> None:
+    """Gently fade a music surface in. Instant under offscreen tests."""
+    app = QApplication.instance()
+    if app is None or app.platformName() == "offscreen":
+        return
+    anim = QPropertyAnimation(widget, b"windowOpacity", widget)
+    anim.setDuration(150)
+    anim.setStartValue(0.0)
+    anim.setEndValue(1.0)
+    anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+    anim.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
+    widget._deskcompy_fade = anim
 
 
 class MusicPanel(QDialog):
@@ -296,6 +285,7 @@ class MusicPanel(QDialog):
         self._manager.refresh()
         self._refresh()
         super().showEvent(event)
+        _animate_window_in(self)
         if self._on_visibility is not None:
             self._on_visibility(True)
 
@@ -453,6 +443,7 @@ class MusicWidget(QWidget):
         self._manager.refresh()
         self._refresh()
         super().showEvent(event)
+        _animate_window_in(self)
 
     def mousePressEvent(self, event) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
