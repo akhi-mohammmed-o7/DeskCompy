@@ -29,3 +29,7 @@ _preview_*.png
 .pytest_cache/
 .DS_Store
 Thumbs.db
+
+# Microsoft Store packaging
+build/msix-staging/
+release/*.msix
