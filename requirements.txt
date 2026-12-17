@@ -9,7 +9,7 @@ psutil>=5.9,<8; sys_platform == "win32"
 # Newer Windows-SDK-aligned releases require Python 3.11+.  On other
 # platforms these are not installed, and DeskCompy reports the integration as
 # unavailable instead of failing to start.
-winrt-Windows.Media.Control==3.2.1; sys_platform == "win32"
+winrt-Windows.Media.Control==4!10.0.28000.3231; sys_platform == "win32"
 winrt-Windows.Storage.Streams==3.2.1; sys_platform == "win32"
 winrt-Windows.Foundation==3.2.1; sys_platform == "win32"
 winrt-Windows.Foundation.Collections==3.2.1; sys_platform == "win32"
